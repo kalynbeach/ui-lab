@@ -1,0 +1,49 @@
+@import "@wterm/dom/css";
+
+/*
+ * The frame around the terminal. data-tui-theme names the theme the terminal
+ * app draws in, which can differ from the page's, so these colors are the
+ * app's own canvas, ink, and signal and not page tokens.
+ */
+.tui-terminal {
+  --tui-canvas: #000000;
+  --tui-ink: #fafafa;
+  --tui-cursor: #93f29a;
+
+  background-color: var(--tui-canvas);
+}
+
+.tui-terminal[data-tui-theme="light"] {
+  --tui-canvas: #ffffff;
+  --tui-ink: #030303;
+  --tui-cursor: #0004fd;
+}
+
+/* The grid's box, in the terminal's face so 1ch is one cell wide. */
+.tui-terminal-grid {
+  --tui-font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: var(--tui-font-size);
+  font-synthesis: none;
+}
+
+.tui-terminal .wterm {
+  --term-font-family: var(--font-mono);
+  --term-font-size: var(--tui-font-size, 14px);
+  --term-row-height: 17px;
+  --term-bg: var(--tui-canvas);
+  --term-fg: var(--tui-ink);
+  --term-cursor: var(--tui-cursor);
+
+  font-synthesis: none;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+@media (max-width: 420px) {
+  .tui-terminal-grid,
+  .tui-terminal .wterm {
+    --tui-font-size: 13px;
+  }
+}

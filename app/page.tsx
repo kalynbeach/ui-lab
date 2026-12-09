@@ -16,6 +16,11 @@ const pages = [
     title: "WavePlayer",
     description: "The WavePlayer card on UI SDK parts.",
   },
+  {
+    href: "/tui",
+    title: "TUI",
+    description: "A Kevelle dashboard in the terminal, on tui.",
+  },
 ]
 
 export default function Home() {

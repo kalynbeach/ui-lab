@@ -19,6 +19,7 @@
 
 # production
 /build
+/.scriptc
 
 # misc
 .DS_Store

@@ -16,3 +16,11 @@ Every font file in `public/fonts/` is licensed under the SIL Open Font License 1
 | Geist Serif | `public/fonts/geist-serif/OFL.txt` | | https://registry.kkb.systems/fonts/geist-serif/OFL.txt | | `c683bfbcc7e087f5d37a54ef628f10387c451a83ddc459b151403a164ac46c90` |
 
 Geist loads at build time through `next/font/google` and is not stored in this repository.
+
+## Examples
+
+| File | Upstream project | Upstream file | Version | License |
+| --- | --- | --- | --- | --- |
+| `tui/reference/dashboard.ts` | https://github.com/vercel-labs/tui | `examples/dashboard.ts` | `tui@0.4.1` | Apache-2.0 (`tui/reference/LICENSE`), Copyright 2026 Vercel, Inc. |
+
+The file is a copy of the example as published in the `tui@0.4.1` package. The only change is its import, from `"../packages/tui/src/index.ts"` to `"tui"`, so it runs against the installed package with `bun run tui:example`.
