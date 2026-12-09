@@ -2,6 +2,7 @@
   "name": "ui-lab",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "bun --bun next dev",
     "build": "bun --bun next build",
@@ -11,16 +12,24 @@
     "test": "bun --bun vitest run",
     "contrast": "bun tools/contrast.ts",
     "kevelle:check": "bun tools/kevelle/vendor.ts --check",
-    "wave-player:check": "bun tools/wave-player/check.ts"
+    "wave-player:check": "bun tools/wave-player/check.ts",
+    "tui": "node tui/dashboard.ts",
+    "tui:example": "node tui/reference/dashboard.ts",
+    "tui:check": "scriptc coverage tui/dashboard.ts --fail-on blockers --node-islands off",
+    "tui:build": "scriptc build tui/dashboard.ts --node-islands off -o .scriptc/ui-lab-tui"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "@ui-sdk/core": "0.1.0-beta.24",
     "@ui-sdk/react": "0.1.0-beta.24",
+    "@wterm/dom": "^0.6.1",
+    "@wterm/ghostty": "^0.6.1",
+    "@wterm/react": "^0.6.1",
     "cn": "^0.5.2",
     "next": "16.5.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tui": "^0.4.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.5",
@@ -36,6 +45,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "jsdom": "^31.0.1",
+    "scriptc": "^0.5.2",
     "tailwindcss": "4.3.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
@@ -46,6 +56,7 @@
     "unrs-resolver"
   ],
   "trustedDependencies": [
+    "scriptc",
     "sharp",
     "unrs-resolver"
   ]
