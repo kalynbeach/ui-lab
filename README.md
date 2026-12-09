@@ -24,6 +24,7 @@ Open http://localhost:3000.
 | `/wave-player/bar` | The bar. |
 | `/wave-player/with-playlist` | The card with the Playlist beside it. |
 | `/wave-player/playlist` | The Playlist alone. |
+| `/tui` | The lab's dashboard as a terminal app. The **Dashboard** control swaps in tui's own example. |
 
 ## WavePlayer
 
@@ -92,6 +93,20 @@ The bridge leaves a person's own files out of its snapshot, its item lists, and 
 
 WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track through the page's Web Audio graph and keeps a feed of its samples. `lib/scope` draws that feed as a figure on a `lib/screen` screen, which renders with WebGPU, or WebGL2 where WebGPU is missing. `components/waveform` puts that screen on the page. When several players share a page, the one that played last answers the system's media keys. `tools/kevelle/vendor.ts` installs these libs from Kalyn's registry and pins them, along with `components/ui/marquee.tsx`, the Kevelle part that sets each title. Don't edit them here. [tools/kevelle/README.md](tools/kevelle/README.md) explains how to update them.
 
+## TUI
+
+`tui/dashboard.ts` is the lab's dashboard as a terminal app, built on [tui](https://tui-sdk.dev). It draws in Kevelle's colors, in a dark and a light theme, and its numbers are simulated. Its model, palette, pixel drawing, and view live in `tui/dashboard/`. `tui/reference/dashboard.ts` is tui's own dashboard example, copied with only its import changed. The terminal commands require Node.js 24 or later.
+
+| Command | What it does |
+| --- | --- |
+| `bun run tui` | Runs the dashboard with Node. Add `-- --theme light` or `-- --reduced-motion`. |
+| `bun run tui:example` | Runs tui's example. |
+| `bun run tui:build` | Compiles the dashboard with scriptc to the executable `.scriptc/ui-lab-tui`. |
+| `bun run tui:check` | Fails if the dashboard uses something scriptc can't compile. |
+| `node tui/dashboard.ts mcp` | Serves the running dashboard to agents over MCP. |
+
+`/tui` runs the same view in the page. `components/tui/worker.ts` runs the app in a Web Worker and gives it a stand-in for Node's `process`. `components/tui/live-terminal.tsx` draws what the app writes with wterm on Ghostty's terminal core, and sends it keys, pointer moves, and size changes. The page starts a new app only when the **Dashboard** changes or on **Restart**. A new **Size** or **Theme** goes to the running app, and pressing `t` in the terminal moves **Theme** to the theme the app chose. The page lists the app's keys under the terminal. Press Esc, then Tab to move focus out of it.
+
 ## Checks
 
 | Command | What it checks |
@@ -103,6 +118,7 @@ WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track thro
 | `bun run kevelle:check` | The pinned Kevelle files match `tools/kevelle/manifest.json`. |
 | `bun run contrast` | Kevelle's color pairs meet their WCAG contrast minimums in both themes. |
 | `bun run wave-player:check [base-url]` | WavePlayer in a real browser |
+| `bun run tui:check` | scriptc can compile the terminal dashboard. |
 
 `bun run typecheck` runs TypeScript 7 through `@typescript/native`. ESLint needs the TypeScript 6 compiler API, so the `typescript` alias stays on 6. Next.js also uses that alias for its build check.
 
@@ -146,3 +162,5 @@ The check reads only what a person or a screen reader can perceive, such as name
 - Preloading the next track is best effort.
 - The checks verify playback by state and screenshots. Nobody has listened to the sound.
 - Only Chromium has run the player. Safari and Firefox are unverified.
+- Only headless Chromium has run `/tui`.
+- On `/tui`, tui's own example redraws 60 times a second under reduced motion too. The lab's dashboard redraws 4 times a second there.
