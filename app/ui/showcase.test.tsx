@@ -24,6 +24,11 @@ test("an agent can find and use every control on the page", async () => {
   for (const entry of components) {
     expect(entry.label, `${entry.component} ${entry.ref} has no name`).toBeTruthy()
   }
+  const transport = components.find(
+    (entry) => entry.component === "toolbar" && entry.label === "Transport",
+  )
+  expect(transport?.buttons).toEqual(["Previous", "Play", "Next", "Shuffle", "Mute"])
+
   const labels = components.map((entry) => entry.label)
   for (const label of [
     "Render",
@@ -31,10 +36,7 @@ test("an agent can find and use every control on the page", async () => {
     "Load",
     "Repeat",
     "Quantize",
-    "Transport",
     "Play",
-    "Previous",
-    "Next",
     "Shuffle",
     "Mute",
     "Volume",

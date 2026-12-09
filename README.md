@@ -104,6 +104,8 @@ WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track thro
 | `bun run contrast` | Kevelle's color pairs meet their WCAG contrast minimums in both themes. |
 | `bun run wave-player:check [base-url]` | WavePlayer in a real browser |
 
+`bun run typecheck` runs TypeScript 7 through `@typescript/native`. ESLint needs the TypeScript 6 compiler API, so the `typescript` alias stays on 6. Next.js also uses that alias for its build check.
+
 ### Run the browser check
 
 `wave-player:check` drives a headless Chromium through the `agent-browser` CLI against a running app, `http://localhost:3000` by default. It needs `agent-browser` on your `PATH` and the browser that `agent-browser` installs. The check last ran with `agent-browser` 0.43.0. To install both:

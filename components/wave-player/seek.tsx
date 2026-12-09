@@ -5,9 +5,9 @@
 //
 // A drag or a press on the track previews. The playhead reports the target,
 // so every readout shows it while the track plays on, and the release seeks
-// once. A step key, a screen reader's adjust, and an agent's value seek at
-// once, since an agent's value never commits. Escape or a cancelled pointer
-// drops the preview, and the Slider ignores both, so the player drops it.
+// once. Step keys, screen reader adjustments, and agent changes seek on
+// value change. Only pointer previews need the Slider's commit callback.
+// Escape or a cancelled pointer drops the preview without seeking.
 
 import * as React from "react"
 import {
