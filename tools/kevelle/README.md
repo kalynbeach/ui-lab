@@ -1,5 +1,7 @@
 # Kevelle libs
 
+The installer rejects registry files that name a test source or target. Keep local suites outside installed directories.
+
 `vendor.ts` installs Kevelle code from Kalyn's own registry at `https://registry.kkb.systems/r/kevelle`. Each item is a JSON file that lists its source files. The script writes each file to its target in this repo and rewrites its imports from registry paths (`@/registry/kevelle/lib/`, `/ui/`, `/blocks/`) to this app's paths (`@/lib/`, `@/components/ui/`, `@/components/`). It changes nothing else. It refuses a registry target that resolves outside the item's own directory, and it validates every target before it writes the first file. A registry ui part names no target, so the script places it in `components/ui/`, as the shadcn CLI does.
 
 | Item | Target | Kind |

@@ -1,0 +1,4 @@
+{
+  "installCommand": "bun scripts/vercel.ts install",
+  "buildCommand": "bun scripts/vercel.ts build"
+}

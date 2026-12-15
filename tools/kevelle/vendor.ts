@@ -107,7 +107,14 @@ export function targetOf(spec: ItemSpec, file: Pick<RegistryFile, "path" | "targ
   if (mapped.includes("\\") || !target.startsWith(`${spec.dir}/`)) {
     throw new Error(`${spec.item}: refusing target ${named}, outside ${spec.dir}/`)
   }
+  if (isTestSource(file.path) || isTestSource(target)) {
+    throw new Error(`${spec.item}: refusing test file ${file.path} at ${target}`)
+  }
   return target
+}
+
+function isTestSource(path: string) {
+  return /(^|\/)(__tests__|tests?)\/|[._](dom-test|test|spec)\.[cm]?[jt]sx?$/.test(path)
 }
 
 function rewriteImports(content: string): string {
