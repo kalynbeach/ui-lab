@@ -5,11 +5,16 @@ ui-lab is where Kalyn builds interfaces on [UI SDK](https://ui-sdk.dev) with the
 ## Run it
 
 ```sh
+bun scripts/bun-version.ts
 bun install
 bun run dev
 ```
 
 Open http://localhost:3000.
+
+`packageManager` in `package.json` pins Bun. `scripts/bun-version.ts` fails on any other Bun and prints the command that installs the pinned release. The toolchain needs Node 22.22.2 or later on the Node 22 line.
+
+Vercel runs `bun scripts/vercel.ts install` and `bun scripts/vercel.ts build`. Each stage selects the pinned release with `bunx` and checks its version before proceeding.
 
 ## Pages
 
@@ -84,7 +89,7 @@ The letter keys do nothing while focus is in the Playlist, because there a lette
 
 ### Agents
 
-`WavePlayerAgent` creates one `createAgent` bridge and registers its tools with WebMCP when the browser has `document.modelContext`. An agent finds each control by its name, for example **Play**, **Seek**, **Volume**, **Level**, **Mute**, **Shuffle**, **Repeat**, and **Playlist**. Before an agent can press a control marked `data-agent-confirm`, such as **Add files**, the page asks the person in a dialog that the agent cannot see or answer. `agent.test.tsx` covers each of these steps.
+`WavePlayerAgent` creates one `createAgent` bridge and registers its tools with WebMCP when the browser has `document.modelContext`. An agent finds each control by its name, for example **Play**, **Seek**, **Volume**, **Level**, **Mute**, **Shuffle**, **Repeat**, and **Playlist**. Before an agent can press a control marked `data-agent-confirm`, such as **Add files**, the page asks the person in a dialog that the agent cannot see or answer. [`components/tests/wave-player/agent.test.tsx`](components/tests/wave-player/agent.test.tsx) covers each of these steps.
 
 The bridge leaves a person's own files out of its snapshot, its item lists, and its query results, and it refuses to select or play one by name. An agent that reads the page itself, through the DOM, the accessibility tree, or a screenshot, sees what the person sees. That includes a file's title in the Playlist, the title line, the live region's announcement, the system's now-playing card, and the name of a file that **Add files** rejects.
 
@@ -96,10 +101,11 @@ WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track thro
 
 | Command | What it checks |
 | --- | --- |
-| `bun run lint` | ESLint |
+| `bun run verify` | The Bun version, then every check below except the browser check. CI runs this command. |
+| `bun run lint` | ESLint, failing on any warning |
 | `bun run typecheck` | Next.js route types, then `tsc` |
-| `bun run test` | Vitest in jsdom, including the agent test |
-| `bun run build` | The production build |
+| `bun run test` | Vitest in jsdom, including the [agent test](components/tests/wave-player/agent.test.tsx) |
+| `bun run build` | The Bun version, then the production build |
 | `bun run kevelle:check` | The pinned Kevelle files match `tools/kevelle/manifest.json`. |
 | `bun run contrast` | Kevelle's color pairs meet their WCAG contrast minimums in both themes. |
 | `bun run wave-player:check [base-url]` | WavePlayer in a real browser |

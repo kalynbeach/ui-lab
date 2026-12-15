@@ -1,0 +1,58 @@
+name: Bun release
+
+on:
+  schedule:
+    - cron: "19 12 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bun-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      update: ${{ steps.latest.outputs.update }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun scripts/bun-version.ts
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release.ts --check >> "$GITHUB_OUTPUT"
+
+  report:
+    needs: check
+    if: needs.check.outputs.update != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE: ${{ needs.check.outputs.update }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/issues"
+          title="Update the Bun runtime"
+          number=$(gh api --paginate --slurp "$endpoint?state=open&per_page=100" |
+            jq -r --arg title "$title" '[.[][] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == $title) | .number] | first // empty')
+          body="Upgrade Bun $UPDATE. Run \`bun run refresh:bun\`, install with the new release and verify the lockfile in a dedicated PR. Close this issue after merge."
+          if [[ -n "$number" ]]; then
+            gh api --silent -X PATCH "$endpoint/$number" -f body="$body"
+          else
+            gh api --silent -X POST "$endpoint" -f title="$title" -f body="$body"
+          fi
