@@ -14,7 +14,7 @@ Open http://localhost:3000.
 
 `packageManager` in `package.json` pins Bun. `scripts/bun-version.ts` fails on any other Bun and prints the command that installs the pinned release. The toolchain needs Node 22.22.2 or later on the Node 22 line.
 
-Vercel runs `bun scripts/vercel.ts install` and `bun scripts/vercel.ts build`. Each stage selects the pinned release with `bunx` and checks its version before proceeding.
+Vercel runs `bun scripts/vercel.ts install` and `bun scripts/vercel.ts build`. Each stage selects the pinned release with `bunx --trust` and checks its version before proceeding. Only the runtime bootstrap and its dependencies get that flag. The frozen project install keeps its own script policy.
 
 ## Pages
 
