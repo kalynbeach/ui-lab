@@ -21,6 +21,6 @@ Geist loads at build time through `next/font/google` and is not stored in this r
 
 | File | Upstream project | Upstream file | Version | License |
 | --- | --- | --- | --- | --- |
-| `tui/reference/dashboard.ts` | https://github.com/vercel-labs/tui | `examples/dashboard.ts` | `tui@0.4.1` | Apache-2.0 (`tui/reference/LICENSE`), Copyright 2026 Vercel, Inc. |
+| `tui/reference/dashboard.ts` | https://github.com/vercel-labs/tui | `examples/dashboard.ts` | `tui@0.5.3` | Apache-2.0 (`tui/reference/LICENSE`), Copyright 2026 Vercel, Inc. |
 
-The file is a copy of the example as published in the `tui@0.4.1` package. The only change is its import, from `"../packages/tui/src/index.ts"` to `"tui"`, so it runs against the installed package with `bun run tui:example`.
+The file is a copy of the example as published in the `tui@0.5.3` package. The only change is its import, from `"../packages/tui/src/index.ts"` to `"tui"`, so it runs against the installed package with `bun run tui:example`.

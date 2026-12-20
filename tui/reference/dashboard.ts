@@ -1,5 +1,5 @@
 // Vendored from vercel-labs/tui (https://github.com/vercel-labs/tui), examples/dashboard.ts,
-// as published in tui@0.4.1. Licensed under Apache-2.0; see THIRD_PARTY_NOTICES.md.
+// as published in tui@0.5.3. Licensed under Apache-2.0; see THIRD_PARTY_NOTICES.md.
 // Changed only the import below, from "../packages/tui/src/index.ts" to "tui".
 
 import {
