@@ -24,6 +24,7 @@ Open http://localhost:3000.
 | `/wave-player/bar` | The bar. |
 | `/wave-player/with-playlist` | The card with the Playlist beside it. |
 | `/wave-player/playlist` | The Playlist alone. |
+| `/tui` | The lab's dashboard as a terminal app. The **Dashboard** control swaps in tui's own example. |
 
 ## WavePlayer
 
@@ -92,6 +93,33 @@ The bridge leaves a person's own files out of its snapshot, its item lists, and 
 
 WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track through the page's Web Audio graph and keeps a feed of its samples. `lib/scope` draws that feed as a figure on a `lib/screen` screen, which renders with WebGPU, or WebGL2 where WebGPU is missing. `components/waveform` puts that screen on the page. When several players share a page, the one that played last answers the system's media keys. `tools/kevelle/vendor.ts` installs these libs from Kalyn's registry and pins them, along with `components/ui/marquee.tsx`, the Kevelle part that sets each title. Don't edit them here. [tools/kevelle/README.md](tools/kevelle/README.md) explains how to update them.
 
+## TUI
+
+Run `bun run tui` from the checkout with Node.js 24 or later. The terminal shows the current branch and commit, working tree, installed dependency count, and the response from `HEAD http://localhost:$PORT/tui`. The port defaults to 3000. These readings refresh every five seconds.
+
+Press **2** for **Systems**. Choose a check with the arrow keys. Enter runs the corresponding Bun script. Press Enter on the running check to cancel it. The terminal runs one check at a time. A check starts idle and passes only on exit code zero. Press **3** to see recent output or **/** to filter it. Quitting stops the active check.
+
+Open **/tui** to inspect the browser. **Systems** sends a HEAD request to a selected route on the same origin. A pass means the route returned a successful HTTP status. Repository commands run only in the terminal. Open **WavePlayer** in a second tab on the same origin for playback state, audio sample rate, dropped frames, and agent step requests. The tabs exchange readings locally over BroadcastChannel. The dashboard receives no filenames or track titles. It clears readings after three seconds without a reply.
+
+### Read the plots
+
+**Frame** measures the time between dashboard draws. **Draw** measures the time spent building the view. Both average readings over about 100 ms. The CLI also reports its process CPU usage and resident memory. In the browser, **Page** measures animation frame intervals and **Out** measures terminal output in KiB per second. These readings use about 250 ms per sample. The plot shows the minimum, nearest-rank p95 and maximum of the visible samples.
+
+Press **m** to switch metrics. Press **p** to freeze the plots while checks continue. Hover or scrub with the arrow keys to read a recorded sample. The live plot interpolates between readings at a target of 60 fps. Reduced motion skips interpolation and refreshes four times per second. The fps counter measures terminal writes, which can include extra input redraws.
+
+| Command | What it does |
+| --- | --- |
+| `bun run tui` | Runs the dashboard with Node. Add `-- --theme light` or `-- --reduced-motion`. |
+| `bun run tui:example` | Runs tui's original simulated example. |
+| `bun run tui:build` | Compiles the dashboard with scriptc to the executable `.scriptc/ui-lab-tui`. |
+| `bun run tui:check` | Fails if the dashboard uses something scriptc can't compile. |
+| `node tui/dashboard.ts mcp` | Connects agents to a running terminal. Agents cannot run checks or quit. |
+| `bun run tui:bench` | Alternates five runs of each CLI in a 108 × 36 pseudo-terminal on macOS or Linux. |
+
+The benchmark allows 1.5 seconds for startup. It counts synchronized frames and frames containing upper half blocks for five seconds. Half blocks include plots and digits. It also reports the 95th percentile of frame delivery intervals. It cannot measure display refresh.
+
+The page runs the dashboard in a Web Worker and displays it with wterm and Ghostty. Press Esc, then Tab to leave the terminal. Select **tui-sdk** to compare the upstream example. Only the import in `tui/reference/dashboard.ts` differs from upstream.
+
 ## Checks
 
 | Command | What it checks |
@@ -103,6 +131,7 @@ WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track thro
 | `bun run kevelle:check` | The pinned Kevelle files match `tools/kevelle/manifest.json`. |
 | `bun run contrast` | Kevelle's color pairs meet their WCAG contrast minimums in both themes. |
 | `bun run wave-player:check [base-url]` | WavePlayer in a real browser |
+| `bun run tui:check` | scriptc can compile the terminal dashboard. |
 
 `bun run typecheck` runs TypeScript 7 through `@typescript/native`. ESLint needs the TypeScript 6 compiler API, so the `typescript` alias stays on 6. Next.js also uses that alias for its build check.
 
@@ -146,3 +175,5 @@ The check reads only what a person or a screen reader can perceive, such as name
 - Preloading the next track is best effort.
 - The checks verify playback by state and screenshots. Nobody has listened to the sound.
 - Only Chromium has run the player. Safari and Firefox are unverified.
+- Only headless Chromium has run `/tui`.
+- On `/tui`, tui's own example redraws 60 times a second under reduced motion too. The lab's dashboard redraws 4 times a second there.

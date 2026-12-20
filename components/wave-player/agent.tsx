@@ -18,6 +18,8 @@ import {
 } from "@ui-sdk/react/alert-dialog"
 
 import { buttonVariants } from "@/components/ui/button"
+import { PlayerStoreContext } from "./context"
+import { publishPlayer } from "./telemetry"
 
 const ALLOW = "allow"
 
@@ -29,11 +31,21 @@ async function askThePerson(confirm: string, signal: AbortSignal): Promise<boole
   return answer.returnValue === ALLOW
 }
 
+let stepRequests = 0
+
 export const agent = createAgent({
-  allow: (step, { signal }) => (step.confirm ? askThePerson(step.confirm, signal) : true),
+  allow: (step, { signal }) => {
+    stepRequests++
+    return step.confirm ? askThePerson(step.confirm, signal) : true
+  },
 })
 
 export function WavePlayerAgent() {
+  const store = React.use(PlayerStoreContext)
+  React.useEffect(() => {
+    if (store) return publishPlayer(store, () => stepRequests)
+  }, [store])
+
   React.useEffect(() => {
     try {
       // The bridge has already asked the person, so asking here would ask twice.
