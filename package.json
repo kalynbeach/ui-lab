@@ -15,6 +15,7 @@
     "wave-player:check": "bun tools/wave-player/check.ts",
     "tui": "node tui/dashboard.ts",
     "tui:example": "node tui/reference/dashboard.ts",
+    "tui:bench": "bun tools/tui-benchmark.ts",
     "tui:check": "scriptc coverage tui/dashboard.ts --fail-on blockers --node-islands off",
     "tui:build": "scriptc build tui/dashboard.ts --node-islands off -o .scriptc/ui-lab-tui"
   },

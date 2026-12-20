@@ -1,6 +1,7 @@
 import { createTestApp, type Frame } from "tui"
 import { createAgent } from "tui/agent"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { startClock } from "./dashboard/clock.ts"
 import { TICK } from "./dashboard/model.ts"
 import { DARK_PALETTE, hex, LIGHT_PALETTE, type ThemeMode } from "./dashboard/palette.ts"
 import { drawPixelDigits } from "./dashboard/pixels.ts"
@@ -44,9 +45,9 @@ describe("layout", () => {
     const { app } = setup(108, 36)
     const text = screen(app)
     expect(text).toContain("Overview  Systems  Events  Tokens")
-    expect(text).toContain("■ live · dark · sim · 30 fps")
-    expect(text).toContain("min ")
-    expect(text).toContain("lib/audio")
+    expect(text).toContain("■ live · dark · local")
+    expect(text).toContain("Waiting for samples")
+    expect(text).toContain("GIT")
     expect(text).toContain("■ Live  ■ Dark theme")
     // The plot is 15 rows: the chart's head, then the plot, then the axis.
     const head = at(app, "FRAME ms ─")
@@ -59,8 +60,8 @@ describe("layout", () => {
     const lines = app.screen()
     expect(lines).toHaveLength(24)
     expect(lines[1]).toContain("ui-lab   Overview  Systems  Events  Tokens")
-    expect(lines[1]?.trimEnd().endsWith("30 fps")).toBe(true)
-    for (const name of ["FRAME", "FEED", "AGENT", "EVENTS"]) {
+    expect(lines[1]?.trimEnd().endsWith("dark")).toBe(true)
+    for (const name of ["FRAME", "DRAW", "CPU", "RSS"]) {
       expect(lines[3]).toContain(name)
     }
     const text = lines.join("\n")
@@ -75,7 +76,7 @@ describe("layout", () => {
     const lines = app.screen()
     expect(lines[0]).toMatch(/^ ui-lab +■ live$/)
     expect(lines[1]).toContain("Overview  Systems  Events  Tokens")
-    expect(lines[3]).toContain("FRAME  FEED  AGENT  EVENTS")
+    expect(lines[3]).toContain("FRAME  DRAW  CPU  RSS")
     expect(lines.join("\n")).toContain("SYSTEMS")
     expect(lines[29]).toContain("? keys · q quit")
     expect(lines[29]).toContain("■ Live  ■ Dark theme")
@@ -104,7 +105,7 @@ describe("theme", () => {
     expect(app.cell(0, 0).bg).toBe("#ffffff")
     const live = at(app, "■ live")
     expect(app.cell(live.x, live.y).fg).toBe("#0004fd")
-    expect(screen(app)).toContain("■ live · light · sim")
+    expect(screen(app)).toContain("■ live · light")
   })
 
   it("keeps the grounds exact in pixel cells, so text over them has no seam", () => {
@@ -149,11 +150,11 @@ describe("keys", () => {
   it("cycles the metric with m and M", () => {
     const { app, model } = setup()
     app.press("m")
-    expect(model.metric).toBe("feed")
-    expect(screen(app)).toContain("FEED kHz ─")
+    expect(model.metric).toBe("draw")
+    expect(screen(app)).toContain("DRAW ms ─")
     app.press("M")
     app.press("M")
-    expect(model.metric).toBe("events")
+    expect(model.metric).toBe("memory")
   })
 
   it("pauses and resumes with p and Space", () => {
@@ -161,15 +162,13 @@ describe("keys", () => {
     app.press("p")
     expect(model.paused).toBe(true)
     expect(screen(app)).toContain("□ paused")
-    const ticks = model.ticks
-    app.advance(TICK * 8)
-    expect(model.ticks).toBe(ticks)
+    model.update({ type: "sample", id: "cpu", value: 12 })
+    expect(model.metrics[2].count).toBe(0)
     app.press("space")
-    expect(model.paused).toBe(false)
-    app.advance(TICK * 8)
-    expect(model.ticks).toBeGreaterThan(ticks)
+    model.update({ type: "sample", id: "cpu", value: 17 })
+    expect(model.metrics[2].value).toBe(17)
     expect(model.events.map((event) => event.message)).toEqual(
-      expect.arrayContaining(["Telemetry paused", "Telemetry resumed"]),
+      expect.arrayContaining(["Plots paused", "Plots resumed"]),
     )
   })
 
@@ -191,12 +190,14 @@ describe("keys", () => {
   })
 
   it("scrubs the plot with the keys and goes back to live with Escape", () => {
-    const { app, model } = setup()
+    const { app, model } = setup(80, 24, {}, 60)
+    app.advance(250)
+    app.advance(250)
     expect(app.focused()).toBe("scrub/content")
     app.press("left")
     expect(model.scrubOffset).not.toBeNull()
     const head = at(app, "FRAME ms ─")
-    expect(app.screen()[head.y]).toMatch(/-0\.3s {2}\d+\.\d ms$/)
+    expect(app.screen()[head.y]).toContain("-0.25s  250 ms")
     app.press("home")
     expect(model.scrubOffset).toBe(0)
     app.press("end")
@@ -212,7 +213,7 @@ describe("keys", () => {
     const top = head.y + 1
     hover(app, head.x + 20, top + 1)
     expect(model.scrubOffset).toBeNull()
-    expect(app.screen()[head.y]).toMatch(/-\d+\.\ds {2}\d+\.\d ms$/)
+    expect(app.screen()[head.y]).toContain("Waiting for samples")
     app.click(head.x + 10, top + 1)
     expect(model.scrubOffset).toBe(10)
   })
@@ -222,7 +223,7 @@ describe("keys", () => {
     const head = at(app, "FRAME ms ─")
     app.press("?")
     expect(model.helpDialogOpen).toBe(true)
-    expect(screen(app)).toContain("Numbers are simulated.")
+    expect(screen(app)).toContain("Frame interval")
     app.click(head.x + 3, head.y + 2)
     expect(model.scrubOffset).toBeNull()
     app.press("escape")
@@ -246,51 +247,42 @@ describe("keys", () => {
 })
 
 describe("systems view", () => {
-  it("opens a system's actions on Enter and restarts it", () => {
-    const { app, model } = setup(80, 24, {}, 30)
+  it("runs and cancels the highlighted check without inferring a result from elapsed time", () => {
+    const calls: string[] = []
+    const { app, model } = setup(80, 24, { onCheck: id => calls.push(id) }, 60)
     app.press("2")
-    expect(app.focused()).toBe("systems/content")
-    app.press("down")
-    app.press("enter")
-    expect(model.systemDialogOpen).toBe(true)
-    expect(screen(app)).toContain("Restart")
-    app.press("enter")
-    expect(model.systemDialogOpen).toBe(false)
-    expect(model.system("scope")?.state).toBe("starting")
-    expect(model.events.at(-1)?.message).toBe("Restart asked for scope")
-    app.advance(TICK * 10)
-    expect(model.system("scope")?.state).not.toBe("starting")
-  })
-
-  it("pauses a system from its dialog", () => {
-    const { app, model } = setup()
-    app.press("2")
-    app.press("enter")
-    app.press("down")
-    app.press("enter")
-    expect(model.system("audio")?.state).toBe("paused")
-    expect(model.events.at(-1)?.message).toBe("Paused audio")
-    app.press("enter")
-    expect(screen(app)).toContain("Resume")
-  })
-
-  it("runs a check on Enter until it passes", () => {
-    const { app, model } = setup(80, 24, {}, 30)
-    app.press("2")
-    app.press("tab")
     expect(app.focused()).toBe("checks/content")
+    expect(screen(app)).not.toContain("pass")
+    app.press("down")
     app.press("enter")
-    expect(model.check("lint")?.result).toBe("running")
+    expect(calls).toEqual(["typecheck"])
+    model.update({ type: "check", id: "typecheck", result: "running", durationMs: 0 })
+    app.advance(TICK * 200)
     expect(screen(app)).toContain("□ running")
-    app.advance(TICK * 6)
-    expect(model.check("lint")?.result).toBe("pass")
-    expect(model.events.map((event) => event.message)).toContain("Check lint passed")
+    app.press("enter")
+    expect(calls).toEqual(["typecheck", "typecheck"])
+    model.update({ type: "check", id: "typecheck", result: "cancelled", durationMs: 1300 })
+    app.advance(250)
+    expect(screen(app)).toContain("cancelled")
+    expect(screen(app)).toContain("1.3s")
+  })
+
+  it("shows actual browser sources and route checks", () => {
+    const { app, model } = setup(108, 36, { host: "browser" })
+    model.update({ type: "status", id: "audio", value: "44.1 kHz" })
+    model.update({ type: "check", id: "/ui", result: "fail", durationMs: 72 })
+    app.press("2")
+    expect(screen(app)).toContain("44.1 kHz")
+    expect(screen(app)).toContain("/wave-player")
+    expect(screen(app)).toContain("■ fail")
+    expect(screen(app)).not.toContain("typecheck")
   })
 })
 
 describe("events view", () => {
   it("filters events as the filter is typed", () => {
     const { app, model } = setup()
+    model.log("screen", "info", "frame ready")
     app.press("/")
     expect(model.view).toBe("events")
     expect(app.focused()).toBe("filter/field")
@@ -309,6 +301,7 @@ describe("events view", () => {
 
   it("filters by level with the level tabs", () => {
     const { app, model } = setup()
+    model.log("server", "warn", "Unreachable")
     app.press("3")
     const warn = at(app, "Warn")
     app.click(warn.x, warn.y)
@@ -359,7 +352,6 @@ describe("agent", () => {
       scrub: "Scrub",
       live: "Live",
       dark: "Dark theme",
-      system: "System",
       help: "Keys",
     })
     expect(components.find((item) => item.ref === "scrub")?.actions).toContain("setValue")
@@ -398,12 +390,12 @@ describe("agent", () => {
     result = agent.act({
       steps: [
         { ref: "View", action: "open", args: ["systems"] },
-        { ref: "Systems", action: "select", args: ["player"] },
-        { ref: "Actions", action: "select", args: ["restart"] },
+        { ref: "Checks", action: "select", args: ["lint"] },
       ],
     })
-    expect(result.ok).toBe(true)
-    expect(model.system("player")?.state).toBe("starting")
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain("refused")
+    expect(agent.act({ steps: [{ ref: "", action: "press", args: ["enter"] }] }).ok).toBe(false)
   })
 
   it("refuses to quit and says so", () => {
@@ -435,13 +427,49 @@ describe("agent", () => {
     expect(footer).not.toMatch(/q quit[0-9a-f]/i)
   })
 
-  it("clamps scrub readings to recorded history on terminals wider than 256 columns", () => {
+  it("distinguishes unrecorded columns from actual measurements and handles long stalls once", () => {
     const { app, model } = setup(300, 36)
+    for (let i = 0; i <= 280; i++) model.recordFrame(i * 250, 2)
     app.press("home")
-    const header = app.screen().find((line) => line.includes("FRAME ms ─")) ?? ""
-    expect(header).not.toContain("0.0 ms")
-    expect(header).toContain("-63.8s")
-    const oldest = model.metrics.frame.history[0]
-    expect(header).toContain(`${oldest?.toFixed(1)} ms`)
+    expect(screen(app)).toContain("No sample")
+    model.recordFrame(100000, 1)
+    expect(model.metrics[0].count).toBe(1)
   })
+})
+
+it("targets 60 draws a second while live and slows down for pause and reduced motion", () => {
+  vi.useFakeTimers()
+  try {
+    const { model } = setup()
+    const draw = vi.fn()
+    const stop = startClock(model, draw, false)
+    vi.advanceTimersByTime(1000)
+    expect(draw.mock.calls.length).toBeGreaterThanOrEqual(59)
+    expect(draw.mock.calls.length).toBeLessThanOrEqual(61)
+    model.setPaused(true)
+    draw.mockClear()
+    vi.advanceTimersByTime(1000)
+    expect(draw.mock.calls.length).toBeLessThanOrEqual(5)
+    stop()
+    model.setPaused(false)
+    draw.mockClear()
+    const stopReduced = startClock(model, draw, true)
+    vi.advanceTimersByTime(1000)
+    expect(draw).toHaveBeenCalledTimes(4)
+    stopReduced()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("measures frame intervals and drawing cost separately and limits stats to visible samples", () => {
+  const { model } = setup()
+  for (let i = 1; i <= 10; i++) model.recordFrame(i * 10, 2)
+  expect(model.metrics[0].value).toBe(10)
+  expect(model.metrics[1].value).toBe(2)
+  for (let i = 1; i <= 20; i++) model.update({ type: "sample", id: "cpu", value: i })
+  expect(model.metrics[2]).toMatchObject({ min: 1, p95: 19, max: 20 })
+  model.setWindow(4)
+  expect(model.metrics[2]).toMatchObject({ min: 17, p95: 20, max: 20 })
 })

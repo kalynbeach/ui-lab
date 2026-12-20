@@ -58,7 +58,7 @@ const KEYS: Record<DashboardId, { hints: readonly KeyHint[]; notes: readonly str
       { keys: "Tab", label: "Focus" },
       { keys: "m", label: "Metric" },
       { keys: "← →", label: "Scrub", spoken: "Left and Right arrows" },
-      { keys: "p", label: "Pause" },
+      { keys: "p", label: "Pause plots" },
       { keys: "t", label: "Theme" },
       { keys: "/", label: "Filter" },
       { keys: "Enter", label: "Action" },
@@ -356,6 +356,13 @@ export function TuiShowcase({
           </span>
         ))}
       </div>
+
+      {dashboard === "ui-lab" ? (
+        <p className="type-caption text-muted-foreground">
+          <a href="/wave-player" target="_blank" rel="noopener" className="text-foreground underline underline-offset-4">Open WavePlayer</a>{" "}
+          in another tab to monitor playback here. Press 2 to check routes. Run repository checks in the CLI.
+        </p>
+      ) : null}
 
       <Commands dashboard={dashboard} />
     </div>

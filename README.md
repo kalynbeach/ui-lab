@@ -95,17 +95,30 @@ WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track thro
 
 ## TUI
 
-`tui/dashboard.ts` is the lab's dashboard as a terminal app, built on [tui](https://tui-sdk.dev). It draws in Kevelle's colors, in a dark and a light theme, and its numbers are simulated. Its model, palette, pixel drawing, and view live in `tui/dashboard/`. `tui/reference/dashboard.ts` is tui's own dashboard example, copied with only its import changed. The terminal commands require Node.js 24 or later.
+Run `bun run tui` from the checkout with Node.js 24 or later. The terminal shows the current branch and commit, working tree, installed dependency count, and the response from `HEAD http://localhost:$PORT/tui`. The port defaults to 3000. These readings refresh every five seconds.
+
+Press **2** for **Systems**. Choose a check with the arrow keys. Enter runs the corresponding Bun script. Press Enter on the running check to cancel it. The terminal runs one check at a time. A check starts idle and passes only on exit code zero. Press **3** to see recent output or **/** to filter it. Quitting stops the active check.
+
+Open **/tui** to inspect the browser. **Systems** sends a HEAD request to a selected route on the same origin. A pass means the route returned a successful HTTP status. Repository commands run only in the terminal. Open **WavePlayer** in a second tab on the same origin for playback state, audio sample rate, dropped frames, and agent step requests. The tabs exchange readings locally over BroadcastChannel. The dashboard receives no filenames or track titles. It clears readings after three seconds without a reply.
+
+### Read the plots
+
+**Frame** measures the time between dashboard draws. **Draw** measures the time spent building the view. Both average readings over about 100 ms. The CLI also reports its process CPU usage and resident memory. In the browser, **Page** measures animation frame intervals and **Out** measures terminal output in KiB per second. These readings use about 250 ms per sample. The plot shows the minimum, nearest-rank p95 and maximum of the visible samples.
+
+Press **m** to switch metrics. Press **p** to freeze the plots while checks continue. Hover or scrub with the arrow keys to read a recorded sample. The live plot interpolates between readings at a target of 60 fps. Reduced motion skips interpolation and refreshes four times per second. The fps counter measures terminal writes, which can include extra input redraws.
 
 | Command | What it does |
 | --- | --- |
 | `bun run tui` | Runs the dashboard with Node. Add `-- --theme light` or `-- --reduced-motion`. |
-| `bun run tui:example` | Runs tui's example. |
+| `bun run tui:example` | Runs tui's original simulated example. |
 | `bun run tui:build` | Compiles the dashboard with scriptc to the executable `.scriptc/ui-lab-tui`. |
 | `bun run tui:check` | Fails if the dashboard uses something scriptc can't compile. |
-| `node tui/dashboard.ts mcp` | Serves the running dashboard to agents over MCP. |
+| `node tui/dashboard.ts mcp` | Connects agents to a running terminal. Agents cannot run checks or quit. |
+| `bun run tui:bench` | Alternates five runs of each CLI in a 108 × 36 pseudo-terminal on macOS or Linux. |
 
-`/tui` runs the same view in the page. `components/tui/worker.ts` runs the app in a Web Worker and gives it a stand-in for Node's `process`. `components/tui/live-terminal.tsx` draws what the app writes with wterm on Ghostty's terminal core, and sends it keys, pointer moves, and size changes. The page starts a new app only when the **Dashboard** changes or on **Restart**. A new **Size** or **Theme** goes to the running app, and pressing `t` in the terminal moves **Theme** to the theme the app chose. The page lists the app's keys under the terminal. Press Esc, then Tab to move focus out of it.
+The benchmark allows 1.5 seconds for startup. It counts synchronized frames and frames containing upper half blocks for five seconds. Half blocks include plots and digits. It also reports the 95th percentile of frame delivery intervals. It cannot measure display refresh.
+
+The page runs the dashboard in a Web Worker and displays it with wterm and Ghostty. Press Esc, then Tab to leave the terminal. Select **tui-sdk** to compare the upstream example. Only the import in `tui/reference/dashboard.ts` differs from upstream.
 
 ## Checks
 

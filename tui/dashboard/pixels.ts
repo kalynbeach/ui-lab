@@ -17,6 +17,7 @@ export function lit(x: number, y: number, density: number): boolean {
 
 // One scratch picture, reused: a color for each pixel of the rect being drawn.
 let scratch = new Uint32Array(0)
+let edges = new Float32Array(0)
 let across = 0
 let down = 0
 let originX = 0
@@ -73,6 +74,14 @@ function clamp01(value: number): number {
   return value <= 0 ? 0 : value >= 1 ? 1 : value
 }
 
+function blend(from: number, to: number, amount: number): number {
+  const keep = 1 - amount
+  const red = Math.round((from >> 16) * keep + (to >> 16) * amount)
+  const green = Math.round(((from >> 8) & 255) * keep + ((to >> 8) & 255) * amount)
+  const blue = Math.round((from & 255) * keep + (to & 255) * amount)
+  return (red << 16) | (green << 8) | blue
+}
+
 /**
  * The 2px Kevelle beam under the header: 1-bit Bayer dither fading from solid `signal` on the left
  * to sparse dots on the right (matching `.beam` in globals.css), and `faint` while paused.
@@ -106,7 +115,7 @@ export interface PlotOptions {
   max: number
   /** A plot column for the crosshair, or null for none. */
   cursor: number | null
-  /** Leaves out the head's halo. */
+  phase?: number
   reducedMotion?: boolean
 }
 
@@ -151,9 +160,21 @@ export function drawOscilloscopePlot(
 
   const span = Math.max(1e-6, options.max - options.min)
   const count = values.length
-  const edges = new Float32Array(width)
-  for (let column = 0; column < width; column++) {
-    const value = values[count - width + column] ?? values[0] ?? options.min
+  if (count === 0) {
+    flush(frame)
+    return
+  }
+  const live = options.phase !== undefined && !options.reducedMotion
+  const phase = live && count > 1 ? clamp01(options.phase ?? 1) : 1
+  const firstColumn = Math.max(0, width - count + (phase < 1 ? 1 : 0))
+  if (edges.length < width) {
+    edges = new Float32Array(width)
+  }
+  for (let column = firstColumn; column < width; column++) {
+    const index = count - width + column
+    const current = values[index]
+    const previous = values[index - 1] ?? current
+    const value = previous + (current - previous) * phase
     const share = clamp01((value - options.min) / span)
     // An edge between the top pixel and a quarter pixel above the floor.
     const line = top + (1 - share) * (height - 1.25)
@@ -173,13 +194,14 @@ export function drawOscilloscopePlot(
 
   const headX = left + width - 1
   const headY = edges[width - 1] ?? bottom - 1
-  if (palette.mode === "dark" && !options.reducedMotion) {
-    // A 3px halo around the head, dithered: brighter at the middle.
-    for (let y = Math.floor(headY) - 3; y <= Math.floor(headY) + 3; y++) {
-      for (let x = headX - 3; x <= headX; x++) {
+  if (live && palette.mode === "dark") {
+    const radius = 5
+    for (let y = Math.max(top, Math.floor(headY) - radius); y < Math.min(bottom, headY + radius); y++) {
+      for (let x = Math.max(left + firstColumn, headX - radius); x <= headX; x++) {
         const distance = Math.hypot(x - headX, y + 0.5 - headY)
-        if (y >= top && y < bottom && distance <= 3 && lit(x, y, 0.6 * (1 - distance / 3.5))) {
-          dot(x, y, palette.signal)
+        if (distance < radius) {
+          const intensity = (1 - distance / radius) * 0.35
+          dot(x, y, blend(pixelAt(x, y), palette.signal, intensity))
         }
       }
     }
@@ -187,7 +209,7 @@ export function drawOscilloscopePlot(
   flush(frame)
 
   // Fine edges, on the ground above each one.
-  for (let column = 0; column < width; column++) {
+  for (let column = firstColumn; column < width; column++) {
     const x = left + column
     const y = (edges[column] ?? 0) / 2
     const cell = Math.floor(y)
@@ -201,7 +223,7 @@ export function drawOscilloscopePlot(
   }
 
   const cursor = options.cursor
-  if (cursor !== null && cursor >= 0 && cursor < width) {
+  if (cursor !== null && cursor >= firstColumn && cursor < width) {
     const x = left + cursor
     for (let row = rect.y; row < rect.y + rect.rows; row++) {
       mark(frame, x, row, HAIRLINE, palette.faint)
@@ -279,37 +301,6 @@ export function drawPixelDigits(frame: Frame, x: number, y: number, value: strin
   }
   flush(frame)
   return width
-}
-
-/**
- * A meter a pixel tall on the lower half of a one-row rect: a track of alternating hairline
- * pixels, filled with solid ink, or `warning` above 80%.
- */
-export function drawThinMeter(
-  frame: Frame,
-  rect: Rect,
-  share: number,
-  palette: KevellePalette,
-  ground: number = palette.canvas,
-): void {
-  if (rect.columns <= 0 || rect.rows <= 0) {
-    return
-  }
-  const row = { x: rect.x, y: rect.y, columns: rect.columns, rows: 1 }
-  begin(row, ground)
-  const value = clamp01(share)
-  const filled = Math.round(value * row.columns)
-  const color = value > 0.8 ? palette.warning : palette.ink
-  const y = row.y * 2 + 1
-  for (let column = 0; column < row.columns; column++) {
-    const x = row.x + column
-    if (column < filled) {
-      dot(x, y, color)
-    } else if ((x & 1) === 0) {
-      dot(x, y, palette.hairline)
-    }
-  }
-  flush(frame)
 }
 
 export const DITHER_STEPS: readonly { label: string; density: number }[] = [

@@ -1,17 +1,9 @@
 import { runApp } from "tui"
 import { agentServer } from "tui/agent"
-import { TICK } from "./dashboard/model.ts"
+import { startClock } from "./dashboard/clock.ts"
+import { createLocal } from "./local.ts"
 import type { ThemeMode } from "./dashboard/palette.ts"
 import { createDashboard } from "./dashboard/view.ts"
-
-// The ui-lab dashboard in a terminal:
-//
-//   bun run tui                    node tui/dashboard.ts
-//   bun run tui -- --theme light   start in the light theme
-//   bun run tui -- --reduced-motion
-//   node tui/dashboard.ts mcp      serve the running app to agents over MCP
-//
-// Only this file imports `tui/agent`, so the dashboard modules stay free to bundle for a browser.
 
 interface CliOptions {
   theme: ThemeMode
@@ -40,31 +32,32 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2))
   let stop: (code: number) => void = (code) => process.exit(code)
   const dashboard = createDashboard({
+    host: "local",
+    onCheck: (id) => local?.run(id),
     theme: options.theme,
     reducedMotion: options.reducedMotion,
     onQuit: () => stop(0),
   })
+  const model = dashboard.getModel()
+  const local = process.argv[2] === "mcp" ? undefined : createLocal((change) => model.update(change))
   const app = runApp({
     view: dashboard.view,
     keys: dashboard.keys,
     mouse: true,
-    fps: options.reducedMotion ? undefined : 30,
+    onSignal: () => local?.close(),
     colors: "truecolor",
     agent: agentServer({ name: "ui-lab-tui", allow: dashboard.allowAgentStep }),
   })
-  stop = (code) => app.exit(code)
-  if (process.argv[2] === "mcp") {
-    return
+  stop = (code) => {
+    local?.close()
+    app.exit(code)
   }
-  // Without fps the app draws only on change: redraw once a tick so the numbers still move.
-  const timer = options.reducedMotion ? setInterval(() => app.redraw(), TICK) : null
+  if (!local) return
+  const stopClock = startClock(model, app.redraw, options.reducedMotion)
   const code = await app.done()
-  if (timer) {
-    clearInterval(timer)
-  }
+  stopClock()
+  local?.close()
   process.exit(code)
 }
 
-if (import.meta.main) {
-  void main()
-}
+if (import.meta.main) void main()

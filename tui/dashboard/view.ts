@@ -9,7 +9,6 @@ import {
   Input,
   type Key,
   type KeyHelpEntry,
-  Listbox,
   matchesShortcut,
   mergeGlyphs,
   paint,
@@ -29,14 +28,12 @@ import {
 } from "tui"
 import {
   type Check,
-  createDashboardModel,
-  type DashboardModel,
+  DashboardModel,
+  FRAME_WINDOW,
   type DashEvent,
   type LevelFilter,
-  METRIC_IDS,
   type Metric,
   type MetricId,
-  type SystemState,
   TICK,
   VIEW_IDS,
   type ViewId,
@@ -47,15 +44,13 @@ import {
   drawDitherSwatches,
   drawOscilloscopePlot,
   drawPixelDigits,
-  drawThinMeter,
   pixelDigitsWidth,
 } from "./pixels.ts"
-
-// The ui-lab dashboard: a view function and its keys, with no terminal of its own. The CLI in
-// tui/dashboard.ts runs it with runApp, a test runs it with createTestApp, and a browser can run it
-// in a worker. It reads no clock and no environment: the frame's time drives the simulation.
+import type { Host } from "./source.ts"
 
 export interface DashboardOptions {
+  host?: Host
+  onCheck?: (id: string) => void
   theme?: ThemeMode
   reducedMotion?: boolean
   /** Called when a person or an agent changes the theme from inside the app. */
@@ -80,10 +75,7 @@ export interface Dashboard {
   /** Sets the theme from the host, without calling `onThemeChange`. */
   setTheme: (mode: ThemeMode) => void
   getModel: () => DashboardModel
-  /** The agent policy: refuses steps that would quit the app, and logs each refusal. */
   allowAgentStep: (step: AgentStepLike) => boolean
-  /** Advances the simulation to a time in ms. The view calls it with `frame.time`. */
-  tick: (nowMs: number) => boolean
 }
 
 type Layout = "narrow" | "compact" | "wide"
@@ -98,12 +90,6 @@ const VIEW_ITEMS = [
   { value: "systems", label: "Systems" },
   { value: "events", label: "Events" },
   { value: "tokens", label: "Tokens" },
-]
-const METRIC_ITEMS = [
-  { value: "frame", label: "FRAME" },
-  { value: "feed", label: "FEED" },
-  { value: "agent", label: "AGENT" },
-  { value: "events", label: "EVENTS" },
 ]
 const LEVEL_ITEMS = [
   { value: "all", label: "All" },
@@ -136,7 +122,7 @@ function entry(keys: string, description: string): KeyHelpEntry {
 
 const FOOTER: Record<ViewId, readonly KeyHelpEntry[]> = {
   overview: [entry("1-4", "view"), entry("m", "metric"), entry("← →", "scrub"), entry("p", "pause"), entry("?", "keys")],
-  systems: [entry("1-4", "view"), entry("↑↓", "move"), entry("enter", "open"), entry("?", "keys"), entry("q", "quit")],
+  systems: [entry("1-4", "view"), entry("↑↓", "move"), entry("enter", "run/cancel"), entry("?", "keys"), entry("q", "quit")],
   events: [entry("/", "filter"), entry("esc", "clear"), entry("?", "keys"), entry("q", "quit")],
   tokens: [entry("1-4", "view"), entry("t", "theme"), entry("?", "keys"), entry("q", "quit")],
 }
@@ -149,7 +135,7 @@ const HELP_ROWS: readonly [string, string][] = [
   ["p  Space", "Pause or resume"],
   ["t", "Dark or light theme"],
   ["/", "Filter events"],
-  ["Enter", "Open a system, run a check"],
+  ["Enter", "Run or cancel check"],
   ["Tab", "Next control"],
   ["Esc", "Close, back to live, clear"],
   ["q  Ctrl+C", "Quit"],
@@ -157,10 +143,6 @@ const HELP_ROWS: readonly [string, string][] = [
 
 function isView(value: string): value is ViewId {
   return (VIEW_IDS as readonly string[]).includes(value)
-}
-
-function isMetric(value: string): value is MetricId {
-  return (METRIC_IDS as readonly string[]).includes(value)
 }
 
 function isLevel(value: string): value is LevelFilter {
@@ -172,11 +154,14 @@ function rect(x: number, y: number, columns: number, rows: number): Rect {
 }
 
 function formatValue(item: Metric, value: number): string {
-  return value.toFixed(item.places)
+  if (!item.count) return "-"
+  return value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : item.places)
 }
 
 function deltaText(item: Metric): string {
+  if (item.delta === null) return ""
   const size = Math.abs(item.delta)
+  if (size < 0.05) return ""
   const amount = size < 10 ? size.toFixed(1) : Math.min(999, Math.round(size)).toFixed(0)
   return `${item.delta >= 0 ? "▲" : "▼"} ${amount}%`
 }
@@ -196,16 +181,12 @@ function ago(seconds: number): string {
   return `${uptime(seconds)} ago`
 }
 
-function stateMark(state: SystemState): string {
-  return state === "ok" || state === "slow" || state === "down" ? SQUARE : HOLLOW
-}
-
 function checkMark(result: Check["result"]): string {
   return result === "pass" || result === "fail" ? SQUARE : HOLLOW
 }
 
 export function createDashboard(options: DashboardOptions = {}): Dashboard {
-  const model = createDashboardModel({ theme: options.theme })
+  const model = new DashboardModel(options.host ?? "local", options.theme ?? "dark", options.onCheck)
   const reducedMotion = options.reducedMotion === true
   // A part to focus once it is drawn: `/` opens Events and focuses the filter in the same frame.
   let pendingFocus = ""
@@ -223,8 +204,10 @@ export function createDashboard(options: DashboardOptions = {}): Dashboard {
   }
 
   function cycleMetric(step: number): void {
-    const at = METRIC_IDS.indexOf(model.metric)
-    model.metric = METRIC_IDS[(at + step + METRIC_IDS.length) % METRIC_IDS.length] ?? "frame"
+    const items = model.metrics
+    const at = items.findIndex((item) => item.id === model.metric)
+    model.metric = items[(at + step + items.length) % items.length].id
+    model.scrubOffset = null
   }
 
   // The plot drawn last, for the arrow keys when the slider isn't focused.
@@ -309,6 +292,10 @@ export function createDashboard(options: DashboardOptions = {}): Dashboard {
   }
 
   function allowAgentStep(step: AgentStepLike): boolean {
+    if (step.ref === "checks" || (step.action === "press" && step.args.some((key) => key.toLowerCase() === "enter"))) {
+      model.log("agent", "warn", "Run checks from the terminal")
+      return false
+    }
     const quits = (shortcut: string) =>
       matchesShortcut(toKey(shortcut), "q") || matchesShortcut(toKey(shortcut), "ctrl+c")
     const pressesQuit = step.action === "press" && step.args.some(quits)
@@ -323,7 +310,7 @@ export function createDashboard(options: DashboardOptions = {}): Dashboard {
   }
 
   function view(frame: Frame): void {
-    model.step(frame.time)
+    const start = performance.now()
     const palette = paletteFor(model.theme)
     frame.theme = THEMES[model.theme]
     frame.glyphs = GLYPHS
@@ -342,6 +329,7 @@ export function createDashboard(options: DashboardOptions = {}): Dashboard {
       onView: setView,
       onMetric: (value) => {
         model.metric = value
+        model.scrubOffset = null
       },
       onScrub: (value, width) => {
         model.scrubOffset = value >= width - 1 ? null : value
@@ -354,22 +342,11 @@ export function createDashboard(options: DashboardOptions = {}): Dashboard {
       onLevel: (value) => {
         model.levelFilter = value
       },
-      onOpenSystem: (id) => {
-        model.selectedSystemId = id
-        model.systemDialogOpen = true
-      },
-      onSystemAction: (action) => {
-        if (action === "restart") {
-          model.restartSystem(model.selectedSystemId)
-        } else if (action === "pause") {
-          model.toggleSystemPause(model.selectedSystemId)
-        }
-        model.systemDialogOpen = false
-      },
       onRunCheck: (id) => {
         model.runCheck(id)
       },
     })
+    model.recordFrame(frame.time, performance.now() - start)
     plotWidth = draw.plotWidth
     if (pendingFocus && frame.focus(pendingFocus)) {
       pendingFocus = ""
@@ -383,7 +360,6 @@ export function createDashboard(options: DashboardOptions = {}): Dashboard {
     setTheme: (mode: ThemeMode) => model.setTheme(mode),
     getModel: () => model,
     allowAgentStep,
-    tick: (nowMs: number) => model.step(nowMs),
   }
 }
 
@@ -412,8 +388,6 @@ interface Handlers {
   onDark: (dark: boolean) => void
   onFilter: (value: string) => void
   onLevel: (value: LevelFilter) => void
-  onOpenSystem: (id: string) => void
-  onSystemAction: (action: string) => void
   onRunCheck: (id: string) => void
 }
 
@@ -498,7 +472,6 @@ class Painter {
         break
     }
     this.footer(footer)
-    this.systemDialog()
     this.helpDialog()
   }
 
@@ -514,8 +487,10 @@ class Painter {
 
   status(row: Rect, from: number): void {
     const p = this.palette
-    const fps = this.reducedMotion ? "" : ` · ${this.frame.fps > 0 ? Math.min(99, this.frame.fps) : 30} fps`
-    const rest = ` · ${this.model.theme} · sim${fps}`
+    const fps = this.reducedMotion || this.model.paused || this.model.view !== "overview" || this.frame.time < 1000
+      ? "" : ` · ${this.frame.fps} fps`
+    const source = this.layout === "wide" ? ` · ${this.model.host}` : ""
+    const rest = ` · ${this.model.theme}${source}${fps}`
     const live = this.model.paused ? `${HOLLOW} paused` : `${SQUARE} live`
     const width = widthOf(live) + widthOf(rest)
     const x = row.x + row.columns - width
@@ -597,18 +572,17 @@ class Painter {
       {
         id: "metric",
         label: "Metric",
-        items: METRIC_ITEMS,
+        items: this.model.metrics.map((item) => ({ value: item.id, label: item.label })),
         value: this.model.metric,
         style: this.ground(),
         onValueChange: (value) => {
-          if (isMetric(value)) {
-            handlers?.onMetric(value)
-          }
+          const item = this.model.metrics.find((entry) => entry.id === value)
+          if (item) handlers?.onMetric(item.id)
         },
       },
       (root) => Tabs.List(root, tabs),
     )
-    const item = this.model.metrics[this.model.metric]
+    const item = this.model.metrics.find((entry) => entry.id === this.model.metric)!
     const value = formatValue(item, item.value)
     const width = drawPixelDigits(this.frame, digits.x, digits.y, value, p.ink, p.canvas)
     text(this.frame, digits.x + width + 2, digits.y + 2, item.unit, this.ink(p.muted), digits)
@@ -626,10 +600,10 @@ class Painter {
 
   deltaColor(item: Metric): number {
     const p = this.palette
-    if (item.good === "neutral" || Math.abs(item.delta) < 1) {
+    if (item.delta === null || Math.abs(item.delta) < 1 || item.id === "output") {
       return p.muted
     }
-    const better = item.good === "up" ? item.delta > 0 : item.delta < 0
+    const better = item.delta < 0
     return better ? p.success : p.destructive
   }
 
@@ -637,26 +611,25 @@ class Painter {
     const p = this.palette
     const handlers = this.handlers
     const wide = this.layout === "wide"
-    const cards = split(area, "columns", [-1, -1, -1, -1], 1)
+    const cards = split(area, "columns", this.model.metrics.map(() => -1), 1)
     Tabs.Root(
       this.frame,
       {
         id: "metric",
         label: "Metric",
-        items: METRIC_ITEMS,
+        items: this.model.metrics.map((item) => ({ value: item.id, label: item.label })),
         value: this.model.metric,
         style: this.ground(),
         onValueChange: (value) => {
-          if (isMetric(value)) {
-            handlers?.onMetric(value)
-          }
+          const item = this.model.metrics.find((entry) => entry.id === value)
+          if (item) handlers?.onMetric(item.id)
         },
       },
       (root) =>
         Tabs.List(root, area, (list) => {
-          METRIC_ITEMS.forEach((tab, index) => {
+          this.model.metrics.forEach((item, index) => {
             const card = cards[index]
-            const id = tab.value as MetricId
+            const id = item.id
             if (!card) {
               return
             }
@@ -664,7 +637,6 @@ class Painter {
               list,
               card,
               (part) => {
-                const item = this.model.metrics[id]
                 const open = this.model.metric === id
                 const bg = open ? p.raised : p.well
                 const focused = open && part.focusWithin
@@ -672,7 +644,7 @@ class Painter {
                 const inner = rect(card.x + 1, card.y, card.columns - 2, card.rows)
                 const label = `${open ? SQUARE : HOLLOW} ${item.label}`
                 const labelColor = focused ? p.signalBright : open ? p.signal : p.muted
-                const delta = deltaText(item)
+                const delta = inner.columns >= 15 ? deltaText(item) : ""
                 const after = text(this.frame, inner.x, inner.y, label, this.ink(labelColor, bg, open), inner)
                 // The unit only when it leaves a cell before the delta.
                 if (widthOf(label) + 1 + widthOf(item.unit) + 1 + widthOf(delta) <= inner.columns) {
@@ -683,7 +655,7 @@ class Painter {
                 const digits = Math.min(pixelDigitsWidth(value), inner.columns)
                 drawPixelDigits(this.frame, inner.x, inner.y + 1, value, open ? p.ink : p.muted, bg)
                 const spark = rect(inner.x + inner.columns - 8, inner.y + 2, 8, 2)
-                if (wide && spark.x > inner.x + digits + 1) {
+                if (wide && item.count >= 32 && spark.x > inner.x + digits + 1) {
                   const values: number[] = []
                   const history = item.history
                   for (let step = 7; step >= 0; step--) {
@@ -701,7 +673,7 @@ class Painter {
                   })
                 }
               },
-              tab,
+              { value: id, label: item.label },
             )
           })
         }),
@@ -712,19 +684,21 @@ class Painter {
     const p = this.palette
     const frame = this.frame
     const model = this.model
-    const item = model.metrics[model.metric]
+    const item = model.metrics.find((entry) => entry.id === model.metric)!
     const width = Math.max(1, area.columns)
     this.plotWidth = width
     model.setWindow(width)
     const history = item.history
-    const values = history.subarray(Math.max(0, history.length - width))
-    const span = Math.max(1e-3, item.max - item.min)
-    const low = item.min - span * 0.15
-    const high = item.max + span * 0.15
+    const values = history.subarray(history.length - Math.min(item.count, width + 1))
+    const floor = item.id === "frame" || item.id === "page" ? 2 : 0.1
+    const span = Math.max(floor, (item.max - item.min) * 1.3, item.max * 0.01)
+    const low = Math.max(0, (item.min + item.max - span) / 2)
+    const high = low + span
 
+    const timing = item.id === "frame" || item.id === "draw"
     const pointer = frame.pointer
     const hovering =
-      !(model.systemDialogOpen || model.helpDialogOpen) &&
+      !model.helpDialogOpen &&
       pointer.x >= area.x &&
       pointer.x < area.x + area.columns &&
       pointer.y >= area.y &&
@@ -732,20 +706,23 @@ class Painter {
     const scrub = model.scrubOffset === null ? null : Math.min(width - 1, model.scrubOffset)
     const cursor = hovering ? pointer.x - area.x : scrub
 
-    const title = `${item.label} ${item.unit}`
+    const process = item.id === "cpu" || item.id === "memory"
+    const title = `${process ? "TUI " : ""}${item.label} ${item.unit}`
     let reading: string
-    if (cursor !== null) {
+    const last = history.length - 1
+    if (!item.count) {
+      reading = "Waiting for samples"
+    } else if (cursor !== null) {
       const back = width - 1 - cursor
-      const sampleIndex = Math.max(0, values.length - 1 - back)
-      const clampedBack = Math.max(0, values.length - 1 - sampleIndex)
-      const sample = values[sampleIndex] ?? 0
-      const when = clampedBack === 0 ? "now" : `-${((clampedBack * TICK) / 1000).toFixed(1)}s`
-      reading = `${when}  ${formatValue(item, sample)} ${item.unit}`
+      const age = item.times[last] - item.times[last - back]
+      const when = back === 0 ? "now" : `-${(age / 1000).toFixed(2)}s`
+      reading = back >= item.count ? "No sample" : `${when}  ${formatValue(item, history[last - back])} ${item.unit}`
     } else if (this.layout === "narrow") {
       reading = `p95 ${formatValue(item, item.p95)}`
     } else {
       reading = `min ${formatValue(item, item.min)} · p95 ${formatValue(item, item.p95)} · max ${formatValue(item, item.max)}`
     }
+    const phase = timing ? (frame.time - item.times[last]) / FRAME_WINDOW : (performance.now() - item.times[last]) / TICK
     this.rule(head, title, reading, this.ink(cursor !== null ? p.ink : p.muted))
 
     const handlers = this.handlers
@@ -770,79 +747,35 @@ class Painter {
             min: low,
             max: high,
             cursor,
+            phase: model.paused || cursor !== null ? undefined : phase,
             reducedMotion: this.reducedMotion,
           })
         }),
     )
 
     const faint = this.ink(p.faint)
-    const seconds = (width * TICK) / 1000
-    text(frame, axis.x, axis.y, `-${seconds.toFixed(0)}s`, faint, axis)
-    const middle = `-${(seconds / 2).toFixed(0)}s`
-    text(frame, axis.x + Math.floor((axis.columns - widthOf(middle)) / 2), axis.y, middle, faint, axis)
-    text(frame, axis.x + axis.columns - 3, axis.y, "now", faint, axis)
+    const length = Math.min(width, item.count)
+    if (length > 1) {
+      const seconds = (item.times[last] - item.times[last - length + 1]) / 1000
+      const age = `-${seconds.toFixed(1)}s`
+      if (length >= age.length + 5) text(frame, axis.x + width - length, axis.y, age, faint, axis)
+    }
+    text(frame, axis.x + width - 3, axis.y, model.paused ? "end" : "now", faint, axis)
   }
 
   systemLines(area: Rect): void {
     const p = this.palette
     this.model.systems.slice(0, area.rows).forEach((row, index) => {
       const y = area.y + index
-      const line = rect(area.x, y, area.columns, 1)
-      text(this.frame, area.x, y, stateMark(row.state), this.ink(this.stateColor(row.state)), line)
-      text(this.frame, area.x + 2, y, row.id, this.ink(p.ink), line)
-      text(this.frame, area.x + 10, y, row.state, this.ink(this.stateColor(row.state)), line)
-      const load = `${Math.round(row.load)}%`.padStart(4)
-      text(this.frame, area.x + area.columns - 4, y, load, this.ink(p.muted), line)
+      text(this.frame, area.x, y, row.id.toUpperCase(), this.ink(p.signal), area)
+      text(this.frame, area.x + 8, y, truncate(row.value, area.columns - 8), this.ink(p.ink), area)
     })
-  }
-
-  stateColor(state: SystemState): number {
-    const p = this.palette
-    switch (state) {
-      case "ok":
-        return p.success
-      case "slow":
-        return p.warning
-      case "down":
-        return p.destructive
-      case "starting":
-        return p.signal
-      default:
-        return p.faint
-    }
   }
 
   systemsSummary(area: Rect): void {
-    const p = this.palette
     const [title, rest] = split(area, "rows", [1, -1])
-    if (!title || !rest) {
-      return
-    }
-    this.rule(title, "SYSTEMS")
-    const wide = this.layout === "wide"
-    this.model.systems.slice(0, rest.rows).forEach((row, index) => {
-      const y = rest.y + index
-      const line = rect(rest.x, y, rest.columns, 1)
-      const color = this.stateColor(row.state)
-      text(this.frame, line.x, y, stateMark(row.state), this.ink(color), line)
-      text(this.frame, line.x + 2, y, row.id, this.ink(p.ink), line)
-      let x = line.x + 10
-      if (wide) {
-        text(this.frame, x, y, truncate(row.path, 19), this.ink(p.faint), line)
-        x += 21
-      }
-      text(this.frame, x, y, row.state, this.ink(color), line)
-      x += 9
-      const right = line.x + line.columns
-      const p95 = `${row.p95Ms.toFixed(1)} ms`.padStart(8)
-      const load = `${Math.round(row.load)}%`.padStart(4)
-      text(this.frame, right - 8, y, p95, this.ink(p.muted), line)
-      text(this.frame, right - 13, y, load, this.ink(p.ink), line)
-      const meter = rect(x, y, right - 14 - x, 1)
-      if (meter.columns >= 6) {
-        drawThinMeter(this.frame, meter, row.load / 100, p)
-      }
-    })
+    this.rule(title, "SYSTEMS", this.model.host === "local" ? "local · CPU and RSS for TUI" : "browser")
+    this.systemLines(rest)
   }
 
   eventsTail(area: Rect): void {
@@ -875,78 +808,10 @@ class Painter {
   }
 
   systems(body: Rect): void {
-    const wide = this.layout === "wide"
-    if (wide) {
-      const [top, , trace] = split(body, "rows", [9, 1, -1])
-      if (!top || !trace) {
-        return
-      }
-      const [left, right] = split(top, "columns", [-3, -2], 2)
-      if (!left || !right) {
-        return
-      }
-      this.systemsTable(left)
-      this.checksTable(right)
-      this.systemTrace(trace)
-      return
-    }
-    const [systemsArea, , checksArea] = split(body, "rows", [8, 1, -1])
-    if (systemsArea && checksArea) {
-      this.systemsTable(systemsArea)
-      this.checksTable(checksArea)
-    }
-  }
-
-  systemsTable(area: Rect): void {
-    const [title, list] = split(area, "rows", [1, -1])
-    if (!title || !list) {
-      return
-    }
-    this.rule(title, "SYSTEMS")
-    const narrow = this.layout === "narrow"
-    const columns: TableColumn[] = narrow
-      ? [{ label: "System", width: 8 }, { label: "State" }, { label: "Load", width: 5, align: "right" }]
-      : [
-          { label: "System", width: 8 },
-          { label: "Path" },
-          { label: "State", width: 10 },
-          { label: "Load", width: 5, align: "right" },
-          { label: "p95", width: 8, align: "right" },
-          { label: "Up", width: 6, align: "right" },
-        ]
-    const rows: TableRow[] = this.model.systems.map((row) => {
-      const state = `${stateMark(row.state)} ${row.state}`
-      const load = `${Math.round(row.load)}%`
-      return {
-        value: row.id,
-        cells: narrow
-          ? [row.id, state, load]
-          : [row.id, row.path, state, load, `${row.p95Ms.toFixed(1)} ms`, uptime(row.uptimeSec)],
-      }
-    })
-    const handlers = this.handlers
-    Table.Root(
-      this.frame,
-      {
-        id: "systems",
-        label: "Systems",
-        columns,
-        rows,
-        value: "",
-        highlighted: this.model.selectedSystemId,
-        autoFocus: true,
-        ...this.tableProps(),
-        onHighlight: (value) => {
-          this.model.selectedSystemId = value
-        },
-        onValueChange: (value) => {
-          if (value) {
-            handlers?.onOpenSystem(value)
-          }
-        },
-      },
-      (root) => Table.Content(root, list),
-    )
+    const [status, , checks, , logs] = split(body, "rows", [this.model.systems.length + 1, 1, 8, 1, -1])
+    this.systemsSummary(status)
+    this.checksTable(checks)
+    if (logs.rows > 1) this.eventsTail(logs)
   }
 
   checksTable(area: Rect): void {
@@ -954,23 +819,26 @@ class Painter {
     if (!title || !list) {
       return
     }
-    this.rule(title, "CHECKS")
+    this.rule(title, this.model.host === "browser" ? "ROUTE CHECKS" : "CHECKS", "Enter runs or cancels")
     const narrow = this.layout === "narrow"
     const columns: TableColumn[] = narrow
-      ? [{ label: "Check" }, { label: "Result", width: 10 }]
+      ? [{ label: "Check" }, { label: "Result", width: 12 }]
       : [
           { label: "Check" },
-          { label: "Result", width: 10 },
+          { label: "Result", width: 12 },
           { label: "Time", width: 7, align: "right" },
           { label: "Ran", width: 9, align: "right" },
         ]
     const rows: TableRow[] = this.model.checks.map((item) => {
       const result = `${checkMark(item.result)} ${item.result}`
+      const elapsed = performance.now() - item.changedAt
+      const duration = item.result === "running" ? elapsed : item.durationMs
+      const time = item.result === "idle" ? "" : duration < 1000 ? `${Math.round(duration)}ms` : `${(duration / 1000).toFixed(1)}s`
       return {
         value: item.id,
         cells: narrow
           ? [item.id, result]
-          : [item.id, result, `${(item.durationMs / 1000).toFixed(1)} s`, item.result === "queued" ? "" : ago(item.ranAgoSec)],
+          : [item.id, result, time, item.result === "idle" || item.result === "running" ? "" : ago(elapsed / 1000)],
       }
     })
     const handlers = this.handlers
@@ -982,6 +850,7 @@ class Painter {
         columns,
         rows,
         value: "",
+        autoFocus: true,
         highlighted: this.model.selectedCheckId,
         ...this.tableProps(),
         onHighlight: (value) => {
@@ -995,30 +864,6 @@ class Painter {
       },
       (root) => Table.Content(root, list),
     )
-  }
-
-  systemTrace(area: Rect): void {
-    const row = this.model.system(this.model.selectedSystemId) ?? this.model.systems[0]
-    if (!row) {
-      return
-    }
-    const [head, plot, axis] = split(area, "rows", [1, -1, 1])
-    if (!head || !plot || !axis || plot.rows < 2) {
-      return
-    }
-    const p = this.palette
-    this.rule(head, `${row.id.toUpperCase()} load %`, `${row.path} · ${Math.round(row.load)}%`)
-    const values = row.history.subarray(Math.max(0, row.history.length - plot.columns))
-    drawOscilloscopePlot(this.frame, plot, values, {
-      palette: p,
-      min: 0,
-      max: 100,
-      cursor: null,
-      reducedMotion: this.reducedMotion,
-    })
-    const seconds = (plot.columns * TICK) / 1000
-    text(this.frame, axis.x, axis.y, `-${seconds.toFixed(0)}s`, this.ink(p.faint), axis)
-    text(this.frame, axis.x + axis.columns - 3, axis.y, "now", this.ink(p.faint), axis)
   }
 
   // Events
@@ -1071,7 +916,7 @@ class Painter {
 
     const columns: TableColumn[] = narrow
       ? [{ label: "Time", width: 8 }, { label: "Level", width: 5 }, { label: "Message" }]
-      : [{ label: "Time", width: 8 }, { label: "System", width: 6 }, { label: "Level", width: 5 }, { label: "Message" }]
+      : [{ label: "Time", width: 8 }, { label: "Source", width: 13 }, { label: "Level", width: 5 }, { label: "Message" }]
     const rows: TableRow[] = []
     for (let index = shown.length - 1; index >= 0; index--) {
       const event = shown[index]
@@ -1081,7 +926,7 @@ class Painter {
       rows.push({
         value: String(event.id),
         cells: narrow
-          ? [event.timestamp, event.level, event.message]
+          ? [event.timestamp, event.level, event.system + " " + event.message]
           : [event.timestamp, event.system, event.level, event.message],
       })
     }
@@ -1241,53 +1086,6 @@ class Painter {
     )
   }
 
-  systemDialog(): void {
-    const p = this.palette
-    const model = this.model
-    const row = model.system(model.selectedSystemId)
-    const handlers = this.handlers
-    const box = center(this.frame.rect, Math.min(40, this.frame.rect.columns - 4), 9)
-    Dialog.Root(
-      this.frame,
-      {
-        id: "system",
-        label: "System",
-        open: model.systemDialogOpen && row !== undefined,
-        title: row ? row.id : "",
-        style: this.ground(p.raised),
-        onOpenChange: (open) => {
-          model.systemDialogOpen = open
-        },
-      },
-      (root) =>
-        Dialog.Content(root, box, (content) => {
-          if (!row) {
-            return
-          }
-          const inner = rect(content.rect.x + 1, content.rect.y, content.rect.columns - 2, content.rect.rows)
-          text(this.frame, inner.x, inner.y, truncate(row.path, inner.columns), this.ink(p.muted, p.raised), inner)
-          const at = text(this.frame, inner.x, inner.y + 1, `${stateMark(row.state)} ${row.state}`, this.ink(this.stateColor(row.state), p.raised), inner)
-          text(this.frame, at, inner.y + 1, ` · ${Math.round(row.load)}% · ${row.p95Ms.toFixed(1)} ms`, this.ink(p.muted, p.raised), inner)
-          Listbox.Root(
-            this.frame,
-            {
-              id: "system-actions",
-              label: "Actions",
-              items: [
-                { value: "restart", label: "Restart" },
-                { value: "pause", label: row.state === "paused" ? "Resume" : "Pause" },
-              ],
-              value: "",
-              style: this.ground(p.raised),
-              onValueChange: (value) => handlers?.onSystemAction(value),
-            },
-            (menu) => Listbox.Content(menu, rect(content.rect.x, inner.y + 3, content.rect.columns, 2)),
-          )
-          text(this.frame, inner.x, inner.y + 6, "enter runs · esc closes", this.ink(p.faint, p.raised), inner)
-        }),
-    )
-  }
-
   helpDialog(): void {
     const p = this.palette
     const model = this.model
@@ -1316,7 +1114,7 @@ class Painter {
             text(this.frame, inner.x, y, keys, this.ink(p.ink, p.raised, true), inner)
             text(this.frame, inner.x + 14, y, description, this.ink(p.muted, p.raised), inner)
           })
-          text(this.frame, inner.x, inner.y + inner.rows - 1, "Numbers are simulated.", this.ink(p.faint, p.raised), inner)
+          text(this.frame, inner.x, inner.y + inner.rows - 1, "Frame interval · Draw time", this.ink(p.faint, p.raised), inner)
         }),
     )
   }

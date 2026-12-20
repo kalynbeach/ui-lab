@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 import type { ThemeMode } from "../../tui/dashboard/palette.ts"
 import type { DashboardId, FromWorker, ToWorker } from "./worker"
+import { watchBrowser } from "./browser"
 import "./terminal.css"
 
 // One row's height in px, the same as --term-row-height in terminal.css.
@@ -153,7 +154,7 @@ function Run({
 
   // The app starts once the terminal can draw. Until then its first frame would be lost.
   React.useEffect(() => {
-    if (!ready) return
+    if (!ready || status !== "running") return
 
     const next = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
 
@@ -161,14 +162,18 @@ function Run({
     next.onerror = () => end("failed")
     next.postMessage(startMessage())
     worker.current = next
+    const stop = dashboard === "ui-lab"
+      ? watchBrowser((change) => next.postMessage({ type: "update", change } satisfies ToWorker))
+      : undefined
 
     takeFocus()
 
     return () => {
+      stop?.()
       next.terminate()
       worker.current = null
     }
-  }, [ready, reducedMotion])
+  }, [dashboard, ready, reducedMotion, status])
 
   React.useEffect(() => {
     worker.current?.postMessage({ type: "theme", theme } satisfies ToWorker)

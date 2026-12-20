@@ -1,3 +1,4 @@
+import { ROUTES, type Update } from "../../tui/dashboard/source.ts"
 import type { ThemeMode } from "../../tui/dashboard/palette.ts"
 
 // Runs a tui app in a Web Worker and stands in for the terminal it expects. tui reads the screen
@@ -19,6 +20,7 @@ export type ToWorker =
       theme: ThemeMode
       reducedMotion: boolean
     }
+  | { type: "update"; change: Update }
   | { type: "data"; data: string }
   | { type: "resize"; columns: number; rows: number }
   | { type: "theme"; theme: ThemeMode }
@@ -65,6 +67,7 @@ const pendingInput: Uint8Array[] = []
 let hasStdinListener = false
 let exited = false
 
+let written = 0
 const stdout = {
   isTTY: true,
   columns: 80,
@@ -72,9 +75,11 @@ const stdout = {
   write(data: Uint8Array | string) {
     if (exited) return true
     if (typeof data === "string") {
+      written += encoder.encode(data).byteLength
       scope.postMessage({ type: "output", data })
     } else {
       // tui may reuse the buffer behind a frame, so the page gets its own copy of the bytes.
+      written += data.byteLength
       const copy = data.slice()
       scope.postMessage({ type: "output", data: copy }, [copy.buffer])
     }
@@ -145,33 +150,76 @@ const encoder = new TextEncoder()
 let theme: ThemeMode = "dark"
 let applyTheme: ((mode: ThemeMode) => void) | null = null
 
+const queued: Update[] = []
+let report: ((change: Update) => void) | null = null
+
 async function startLab(reducedMotion: boolean) {
-  const [{ runApp }, { createDashboard }, { TICK }] = await Promise.all([
+  const [{ runApp }, { createDashboard }, { startClock }] = await Promise.all([
     import("tui"),
     import("../../tui/dashboard/view.ts"),
-    import("../../tui/dashboard/model.ts"),
+    import("../../tui/dashboard/clock.ts"),
   ])
-  let timer: ReturnType<typeof setInterval> | null = null
+  const requests = new Map<string, AbortController>()
+  async function probe(id: string) {
+    if (!ROUTES.some((route) => route === id)) return
+    const pending = requests.get(id)
+    if (pending) return pending.abort()
+    const controller = new AbortController()
+    requests.set(id, controller)
+    const start = performance.now()
+    report?.({ type: "check", id, result: "running", durationMs: 0 })
+    let result: "pass" | "fail" | "cancelled" = "fail"
+    let message = ""
+    try {
+      const response = await fetch(id, {
+        method: "HEAD",
+        cache: "no-store",
+        redirect: "manual",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+      })
+      message = response.type === "opaqueredirect" ? "Redirected" : `HTTP ${response.status}`
+      if (response.ok) result = "pass"
+    } catch (error) {
+      if (controller.signal.aborted) result = "cancelled"
+      else message = String(error)
+    } finally {
+      requests.delete(id)
+      if (message) report?.({ type: "event", source: id, level: result === "fail" ? "error" : "info", message })
+      report?.({ type: "check", id, result, durationMs: performance.now() - start })
+    }
+  }
+
   const dashboard = createDashboard({
+    host: "browser",
     theme,
     reducedMotion,
+    onCheck: probe,
     onThemeChange: (mode) => scope.postMessage({ type: "theme", theme: mode }),
     onQuit: () => {
-      if (timer) clearInterval(timer)
+      clearInterval(meter)
+      stopClock()
+      for (const request of requests.values()) request.abort()
       app.stop()
       exit(0)
     },
   })
+  const model = dashboard.getModel()
+  report = (change) => model.update(change)
+  for (const change of queued.splice(0)) report(change)
   const app = runApp({
     view: dashboard.view,
     keys: dashboard.keys,
     mouse: true,
-    fps: reducedMotion ? undefined : 30,
     colors: "truecolor",
   })
-
-  // Without fps the app draws only on change, so one redraw a tick keeps the numbers moving.
-  if (reducedMotion) timer = setInterval(() => app.redraw(), TICK)
+  let last = performance.now()
+  const meter = setInterval(() => {
+    const now = performance.now()
+    model.update({ type: "sample", id: "output", value: (written * 1000) / (1024 * (now - last)) })
+    written = 0
+    last = now
+  }, 250)
+  const stopClock = startClock(model, app.redraw, reducedMotion)
   applyTheme = (mode) => {
     dashboard.setTheme(mode)
     app.redraw()
@@ -201,6 +249,10 @@ scope.addEventListener("message", (event) => {
   switch (message.type) {
     case "start":
       void start(message)
+      break
+    case "update":
+      if (report) report(message.change)
+      else queued.push(message.change)
       break
     case "data": {
       const bytes = encoder.encode(message.data)
