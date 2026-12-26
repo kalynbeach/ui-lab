@@ -130,7 +130,7 @@ The page runs the dashboard in a Web Worker and displays it with wterm and Ghost
 | `bun run build` | The production build |
 | `bun run kevelle:check` | The pinned Kevelle files match `tools/kevelle/manifest.json`. |
 | `bun run contrast` | Kevelle's color pairs meet their WCAG contrast minimums in both themes. |
-| `bun run wave-player:check [base-url]` | WavePlayer in a real browser |
+| `bun run wave-player:check [base-url] [route]` | WavePlayer in a real browser |
 | `bun run tui:check` | scriptc can compile the terminal dashboard. |
 
 `bun run typecheck` runs TypeScript 7 through `@typescript/native`. ESLint needs the TypeScript 6 compiler API, so the `typescript` alias stays on 6. Next.js also uses that alias for its build check.
@@ -151,6 +151,10 @@ bun run build
 PORT=3100 bun run start
 bun run wave-player:check http://localhost:3100
 ```
+
+While editing a single variant, pass its exact route to run all its checks at both widths.
+For example, `bun run wave-player:check http://localhost:3100 /wave-player/mini` checks only Mini.
+Omit the route for final verification across all six pages.
 
 ### What the browser check covers
 
