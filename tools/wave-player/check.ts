@@ -251,9 +251,6 @@ const NOW_PLAYING = "Now playing "
 const nowPlaying = (title: string) => `${NOW_PLAYING}${title}.`
 const titleOf = (live: string) => live.slice(NOW_PLAYING.length).replace(/\.$/, "")
 
-// On a first visit the page saves its defaults after the store's 250 ms save
-// delay, which can overwrite a seed written just before it. Write until the
-// seed outlasts that delay.
 async function seed(settings: Partial<typeof DEFAULT_SETTINGS>): Promise<boolean> {
   const text = serializeSettings({ ...DEFAULT_SETTINGS, ...settings })
   const key = JSON.stringify(SETTINGS_KEY)

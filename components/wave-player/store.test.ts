@@ -14,6 +14,7 @@ import {
   type Strip,
 } from "@/lib/audio/index"
 
+import { DEFAULT_SETTINGS, serializeSettings } from "./settings"
 import type { WavePlayerTrack } from "./playlist"
 import { browserEnv, createPlayerStore, SAVE_DELAY_MS, type PlayerEnv } from "./store"
 
@@ -458,6 +459,48 @@ describe("output", () => {
 
 describe("saved settings", () => {
   const SAVED = JSON.stringify({ version: 1, level: 0.3, muted: true, shuffle: true, repeat: "one" })
+
+  test("a first visit without settings changes leaves another tab's save alone", () => {
+    const { store, env, storage, elapse, hide } = setup()
+    const timer = vi.spyOn(env, "setTimer")
+    const onPageHide = vi.spyOn(env, "onPageHide")
+
+    store.restoreSettings()
+    expect(env.seed).not.toHaveBeenCalled()
+
+    storage.text = SAVED
+    store.send({ type: "select-track", id: "b" })
+    elapse(SAVE_DELAY_MS)
+    hide()
+    store.release()
+
+    expect(storage.text).toBe(SAVED)
+    expect(storage.write).not.toHaveBeenCalled()
+    expect(timer).not.toHaveBeenCalledWith(expect.any(Function), SAVE_DELAY_MS)
+    expect(onPageHide).not.toHaveBeenCalled()
+  })
+
+  test("a change before the first restore waits for the save delay", () => {
+    const { store, storage, elapse } = setup()
+
+    store.send({ type: "set-muted", muted: true })
+    store.restoreSettings()
+    expect(storage.write).not.toHaveBeenCalled()
+
+    elapse(SAVE_DELAY_MS)
+    expect(storage.write).toHaveBeenCalledOnce()
+    expect(storage.text).toBe(serializeSettings({ ...DEFAULT_SETTINGS, muted: true }))
+  })
+
+  test("an empty string is repaired with defaults after the save delay", () => {
+    const { store, storage, elapse } = setup({ stored: "" })
+
+    store.restoreSettings()
+    expect(storage.write).not.toHaveBeenCalled()
+    elapse(SAVE_DELAY_MS)
+
+    expect(storage.text).toBe(serializeSettings(DEFAULT_SETTINGS))
+  })
 
   test("restore applies the save through commands, plays nothing, and the next play uses it", () => {
     const { store, station, strips, log } = setup({ stored: SAVED })
