@@ -49,20 +49,25 @@ function watchPlayer(report: Report) {
 
   poll()
   const timer = setInterval(poll, 1000)
-  return () => {
-    clearInterval(timer)
-    channel.close()
+  return {
+    poll,
+    stop() {
+      clearInterval(timer)
+      channel.close()
+    },
   }
 }
 
-export function watchBrowser(report: Report) {
-  const stopPlayer = watchPlayer(report)
+export function watchBrowser(report: Report, onVisibility: (hidden: boolean) => void) {
+  const player = watchPlayer(report)
   let start: number | undefined
   let frames = 0
 
-  function reset() {
+  function visibilityChanged() {
     start = undefined
     frames = 0
+    if (!document.hidden) player?.poll()
+    onVisibility(document.hidden)
   }
 
   function sample(time: number) {
@@ -76,11 +81,11 @@ export function watchBrowser(report: Report) {
     frame = requestAnimationFrame(sample)
   }
 
-  document.addEventListener("visibilitychange", reset)
+  document.addEventListener("visibilitychange", visibilityChanged)
   let frame = requestAnimationFrame(sample)
   return () => {
     cancelAnimationFrame(frame)
-    document.removeEventListener("visibilitychange", reset)
-    stopPlayer?.()
+    document.removeEventListener("visibilitychange", visibilityChanged)
+    player?.stop()
   }
 }

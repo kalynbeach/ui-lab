@@ -487,7 +487,8 @@ class Painter {
 
   status(row: Rect, from: number): void {
     const p = this.palette
-    const fps = this.reducedMotion || this.model.paused || this.model.view !== "overview" || this.frame.time < 1000
+    const warmingUp = this.model.fpsReadyAt === null || this.frame.time < this.model.fpsReadyAt
+    const fps = this.reducedMotion || this.model.paused || this.model.view !== "overview" || warmingUp
       ? "" : ` · ${this.frame.fps} fps`
     const source = this.layout === "wide" ? ` · ${this.model.host}` : ""
     const rest = ` · ${this.model.theme}${source}${fps}`

@@ -82,6 +82,7 @@ export class DashboardModel {
   view: ViewId = "overview"
   metric: MetricId = "frame"
   paused = false
+  fpsReadyAt: number | null = 1000
   scrubOffset: number | null = null
   filterText = ""
   levelFilter: LevelFilter = "all"
@@ -90,6 +91,7 @@ export class DashboardModel {
   private sequence = 0
   private width = 80
   private started = -1
+  private hidden = false
   private frames = 0
   private drawing = 0
   private onCheck?: (id: string) => void
@@ -135,7 +137,7 @@ export class DashboardModel {
       }
       case "sample": {
         const item = this.metrics.find((entry) => entry.id === change.id)
-        if (item && !this.paused) sample(item, change.value, performance.now(), this.width)
+        if (item && !this.paused && !this.hidden) sample(item, change.value, performance.now(), this.width)
         break
       }
       case "check": {
@@ -152,6 +154,8 @@ export class DashboardModel {
   }
 
   recordFrame(now: number, cost: number) {
+    if (this.hidden) return
+    this.fpsReadyAt ??= now + 1000
     if (this.paused || this.view !== "overview" || this.helpDialogOpen) {
       this.resetTiming()
       return
@@ -186,6 +190,14 @@ export class DashboardModel {
     this.started = -1
     this.frames = 0
     this.drawing = 0
+  }
+
+  setHidden(hidden: boolean) {
+    this.hidden = hidden
+    if (hidden) {
+      this.resetTiming()
+      this.fpsReadyAt = null
+    }
   }
 
   setPaused(paused: boolean) {

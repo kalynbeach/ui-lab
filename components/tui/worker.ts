@@ -19,7 +19,9 @@ export type ToWorker =
       rows: number
       theme: ThemeMode
       reducedMotion: boolean
+      hidden: boolean
     }
+  | { type: "visibility"; hidden: boolean }
   | { type: "update"; change: Update }
   | { type: "data"; data: string }
   | { type: "resize"; columns: number; rows: number }
@@ -149,6 +151,8 @@ const encoder = new TextEncoder()
 // The theme the page last asked for, kept so a change that arrives while the app loads still applies.
 let theme: ThemeMode = "dark"
 let applyTheme: ((mode: ThemeMode) => void) | null = null
+let hidden = false
+let applyVisibility: (() => void) | null = null
 
 const queued: Update[] = []
 let report: ((change: Update) => void) | null = null
@@ -189,6 +193,7 @@ async function startLab(reducedMotion: boolean) {
     }
   }
 
+  let stopRendering: (() => void) | undefined
   const dashboard = createDashboard({
     host: "browser",
     theme,
@@ -196,14 +201,14 @@ async function startLab(reducedMotion: boolean) {
     onCheck: probe,
     onThemeChange: (mode) => scope.postMessage({ type: "theme", theme: mode }),
     onQuit: () => {
-      clearInterval(meter)
-      stopClock()
+      stopRendering?.()
       for (const request of requests.values()) request.abort()
       app.stop()
       exit(0)
     },
   })
   const model = dashboard.getModel()
+  model.setHidden(hidden)
   report = (change) => model.update(change)
   for (const change of queued.splice(0)) report(change)
   const app = runApp({
@@ -212,17 +217,35 @@ async function startLab(reducedMotion: boolean) {
     mouse: true,
     colors: "truecolor",
   })
-  let last = performance.now()
-  const meter = setInterval(() => {
-    const now = performance.now()
-    model.update({ type: "sample", id: "output", value: (written * 1000) / (1024 * (now - last)) })
-    written = 0
-    last = now
-  }, 250)
-  const stopClock = startClock(model, app.redraw, reducedMotion)
+  function startRendering() {
+    let last = performance.now()
+    const meter = setInterval(() => {
+      const now = performance.now()
+      model.update({ type: "sample", id: "output", value: (written * 1000) / (1024 * (now - last)) })
+      written = 0
+      last = now
+    }, 250)
+    const stopClock = startClock(model, app.redraw, reducedMotion)
+    return () => {
+      clearInterval(meter)
+      stopClock()
+    }
+  }
+  if (!hidden) stopRendering = startRendering()
+  applyVisibility = () => {
+    model.setHidden(hidden)
+    if (hidden) {
+      stopRendering?.()
+      stopRendering = undefined
+    } else {
+      written = 0
+      app.redraw()
+      stopRendering = startRendering()
+    }
+  }
   applyTheme = (mode) => {
     dashboard.setTheme(mode)
-    app.redraw()
+    if (!hidden) app.redraw()
   }
 }
 
@@ -230,6 +253,7 @@ async function start(message: Extract<ToWorker, { type: "start" }>) {
   stdout.columns = message.columns
   stdout.rows = message.rows
   theme = message.theme
+  hidden = message.hidden
 
   try {
     if (message.dashboard === "ui-lab") {
@@ -249,6 +273,11 @@ scope.addEventListener("message", (event) => {
   switch (message.type) {
     case "start":
       void start(message)
+      break
+    case "visibility":
+      if (hidden === message.hidden) break
+      hidden = message.hidden
+      applyVisibility?.()
       break
     case "update":
       if (report) report(message.change)
