@@ -1,11 +1,13 @@
 import type { WavePlayerTrack } from "@/components/wave-player/playlist"
 
+import samples from "./sample-peaks.json"
+
 const look = (ratio: string, screen: string, color: string) => ({
   tones: { ratio },
   look: { screen, color },
 })
 
-export const TRACKS = [
+const tracks = [
   {
     id: "low-tide",
     title: "Low tide",
@@ -42,3 +44,8 @@ export const TRACKS = [
     look: look("2:1", "neutral", "chrome"),
   },
 ] as const satisfies readonly WavePlayerTrack[]
+
+export const TRACKS = tracks.map((track) => ({
+  ...track,
+  peaks: samples[track.src].peaks,
+}))

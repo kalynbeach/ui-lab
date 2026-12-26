@@ -91,6 +91,8 @@ The bridge leaves a person's own files out of its snapshot, its item lists, and 
 
 ### Sound
 
+The demo passes precomputed waveform peaks with each bundled track so the card can draw the seek bar without downloading the MP3 before Play. After changing the samples in `public/samples/wave-player` or the peak decoder, run `bun run wave-player:peaks` and commit `app/wave-player/sample-peaks.json`. This uses the same muted Chromium setup as `wave-player:check` and runs the player's decoder on the local files.
+
 WavePlayer plays through Kalyn's Kevelle libs. `lib/audio` plays each track through the page's Web Audio graph and keeps a feed of its samples. `lib/scope` draws that feed as a figure on a `lib/screen` screen, which renders with WebGPU, or WebGL2 where WebGPU is missing. `components/waveform` puts that screen on the page. When several players share a page, the one that played last answers the system's media keys. `tools/kevelle/vendor.ts` installs these libs from Kalyn's registry and pins them, along with `components/ui/marquee.tsx`, the Kevelle part that sets each title. Don't edit them here. [tools/kevelle/README.md](tools/kevelle/README.md) explains how to update them.
 
 ## TUI

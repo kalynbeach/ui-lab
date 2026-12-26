@@ -13,6 +13,7 @@
     "contrast": "bun tools/contrast.ts",
     "kevelle:check": "bun tools/kevelle/vendor.ts --check",
     "wave-player:check": "bun tools/wave-player/check.ts",
+    "wave-player:peaks": "bun tools/wave-player/sample-peaks.ts",
     "tui": "node tui/dashboard.ts",
     "tui:example": "node tui/reference/dashboard.ts",
     "tui:bench": "bun tools/tui-benchmark.ts",
