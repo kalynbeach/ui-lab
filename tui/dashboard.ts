@@ -54,6 +54,11 @@ async function main(): Promise<void> {
   }
   if (!local) return
   const stopClock = startClock(model, app.redraw, options.reducedMotion)
+  if (options.reducedMotion) {
+    void local.initialRefresh.then(() => {
+      if (model.view !== "tokens" && !model.helpDialogOpen) app.redraw()
+    })
+  }
   const code = await app.done()
   stopClock()
   local?.close()

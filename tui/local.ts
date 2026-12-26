@@ -71,7 +71,7 @@ export function createLocal(report: (change: Update) => void, cwd = join(import.
     ])
     if (!signal.aborted) refreshTimer = setTimeout(refresh, 5000)
   }
-  void refresh()
+  const initialRefresh = refresh()
   let cpu = process.cpuUsage()
   let time = performance.now()
   const sampler = setInterval(() => {
@@ -149,5 +149,5 @@ export function createLocal(report: (change: Update) => void, cwd = join(import.
     active?.cancel()
   }
 
-  return { run, close }
+  return { initialRefresh, run, close }
 }

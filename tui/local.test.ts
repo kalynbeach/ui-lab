@@ -14,10 +14,22 @@ async function project(scripts: Record<string, string>) {
   })
   await writeFile(join(cwd, "package.json"), JSON.stringify({ scripts }))
   const updates: Update[] = []
-  const { run, close } = createLocal((change) => updates.push(change), cwd)
-  onTestFinished(close)
-  return { run, close, updates }
+  const local = createLocal((change) => updates.push(change), cwd)
+  onTestFinished(local.close)
+  return { ...local, updates }
 }
+
+it("finishes the initial refresh after reporting every status, including failures", async () => {
+  const app = await project({})
+  await app.initialRefresh
+  const statuses = app.updates.filter((update) => update.type === "status")
+  expect(Object.fromEntries(statuses.map(({ id, value }) => [id, value]))).toEqual({
+    git: "Unavailable",
+    tree: "Unavailable",
+    deps: "0 installed",
+    server: "Invalid PORT",
+  })
+})
 
 it("runs approved scripts and reports their output and exit status", async () => {
   const app = await project({
