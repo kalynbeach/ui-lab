@@ -110,6 +110,7 @@ Press **m** to switch metrics. Press **p** to freeze the plots while checks cont
 | Command | What it does |
 | --- | --- |
 | `bun run tui` | Runs the dashboard with Node. Add `-- --theme light` or `-- --reduced-motion`. |
+| `bun run tui --snapshot` | Prints one 108 × 36 frame after the first local status refresh and exits. Use this for pipes and agent inspection. Live plots need the interactive dashboard. |
 | `bun run tui:example` | Runs tui's original simulated example. |
 | `bun run tui:build` | Compiles the dashboard with scriptc to the executable `.scriptc/ui-lab-tui`. |
 | `bun run tui:check` | Fails if the dashboard uses something scriptc can't compile. |

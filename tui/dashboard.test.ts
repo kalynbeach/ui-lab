@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { createTestApp, type Frame } from "tui"
 import { createAgent } from "tui/agent"
 import { describe, expect, it, vi } from "vitest"
@@ -39,6 +40,18 @@ function at(app: TestApp, needle: string): { x: number; y: number } {
 function hover(app: TestApp, x: number, y: number) {
   app.input(`\x1b[<35;${x + 1};${y + 1}M`)
 }
+
+it("prints one plain dashboard with local status and exits without input", () => {
+  const output = execFileSync("node", ["tui/dashboard.ts", "--snapshot", "--theme", "light"], {
+    encoding: "utf8",
+    env: { ...process.env, PORT: "0" },
+    timeout: 5000,
+  })
+  expect(output).toContain("live · light · local")
+  expect(output).toMatch(/SERVER +Invalid PORT/)
+  expect(output).not.toContain("\x1b")
+  expect(output.split("\n").slice(0, -1)).toHaveLength(36)
+})
 
 describe("layout", () => {
   it("draws the wide layout at 108 by 36", () => {
