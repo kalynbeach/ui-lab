@@ -306,8 +306,22 @@ describe("peekNext", () => {
     }
   })
 
-  test("is null with no tracks", () => {
-    expect(player(list()).peek()).toBeNull()
+  test.each<[Repeat, string | null]>([
+    ["off", null],
+    ["one", null],
+    ["all", "b"],
+  ])("reordering an exhausted round with current first, repeat %s predicts %s", (repeat, next) => {
+    const p = setUp(ABC, repeat, false)
+
+    p.walk(2)
+    p.replace(list("c", "b", "a"))
+
+    expect(p.peek()).toBe(next)
+    expect(p.walk(1)).toEqual(next ? [next] : [])
+  })
+
+  test.each(MODES)("is null with no tracks, repeat %s and shuffle %s", (repeat, shuffle) => {
+    expect(setUp(list(), repeat, shuffle).peek()).toBeNull()
   })
 })
 
