@@ -44,6 +44,7 @@ import {
   advance,
   createQueue,
   currentOf,
+  nextInRound,
   reconcile,
   reseed,
   reshuffle,
@@ -478,12 +479,15 @@ export function reconcilePlaylist(
  * Reads the queue's seed without advancing it, so Next then plays this track.
  */
 export function peekNext(playlist: Playlist, intent: Intent): TrackId | null {
-  const ahead = advance(
-    intent.queue,
-    order(playlist),
-    intent.settings.shuffle,
-    intent.settings.repeat === "all"
-  )
+  const { queue, settings } = intent
+
+  if (queue.kind === "empty") return null
+
+  const next = nextInRound(queue)
+
+  if (next !== null || settings.repeat !== "all") return next
+
+  const ahead = advance(queue, order(playlist), settings.shuffle, true)
 
   return ahead ? currentOf(ahead) : null
 }

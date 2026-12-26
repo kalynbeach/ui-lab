@@ -78,6 +78,10 @@ export function reseed(queue: Queue, seed: number): Queue {
   return make({ ...queue, seed })
 }
 
+export function nextInRound(queue: Ready): TrackId | null {
+  return queue.forward[0] ?? queue.pending[0] ?? null
+}
+
 /**
  * Next: the nearest forward track, else the first pending one. With nothing
  * left, `wrap` starts a new round, and its first track is not current when
