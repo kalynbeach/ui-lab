@@ -10,6 +10,7 @@
     "lint": "eslint",
     "typecheck": "bun --bun next typegen && tsc --noEmit",
     "test": "bun --bun vitest run",
+    "test:player-core": "cd components/wave-player && bun test --only-failures ./format.test.ts ./look.test.ts ./model.test.ts ./peaks.test.ts ./playlist.test.ts ./queue.test.ts ./status-view.test.ts",
     "contrast": "bun tools/contrast.ts",
     "kevelle:check": "bun tools/kevelle/vendor.ts --check",
     "wave-player:check": "bun tools/wave-player/check.ts",

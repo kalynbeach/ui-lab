@@ -122,6 +122,11 @@ The page runs the dashboard in a Web Worker and displays it with wterm and Ghost
 
 ## Checks
 
+For fast feedback on WavePlayer logic, use `bun run test:player-core`. It runs the format, look, model, peaks, playlist, queue, and status-view tests directly in Bun without starting jsdom.
+
+You can also run individual DOM-free files this way, for example `bun test ./tui/dashboard/pixels.test.ts` or `bun test ./tools/kevelle/vendor.test.ts`.
+Use `bun run test` for final verification and for tests that need the browser setup, including settings and store tests.
+
 | Command | What it checks |
 | --- | --- |
 | `bun run lint` | ESLint |
