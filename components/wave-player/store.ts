@@ -82,6 +82,7 @@ import {
 } from "./playlist"
 import { currentOf } from "./queue"
 import {
+  DEFAULT_SETTINGS,
   localSettings,
   parseSettings,
   serializeSettings,
@@ -260,7 +261,6 @@ export function createPlayerStore(
   let restored = false
   /** Settings a command set before the restore ran. They win over the save. */
   const touched = new Set<keyof Settings>()
-  /** The text last read or written, so an unchanged setting writes nothing. */
   let saved: string | null = null
   /** A write waiting out SAVE_DELAY_MS. It reads the settings when it fires, so later changes ride along. */
   let cancelSave: (() => void) | null = null
@@ -846,9 +846,10 @@ export function createPlayerStore(
     restoreSettings() {
       if (restored) return
 
-      saved = env.settings?.read() ?? null
+      const text = env.settings?.read() ?? null
+      const stored = parseSettings(text)
 
-      const stored = parseSettings(saved)
+      saved = text ?? serializeSettings(DEFAULT_SETTINGS)
 
       if (stored) {
         const target: Settings = {
