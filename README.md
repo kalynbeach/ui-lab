@@ -127,12 +127,13 @@ The page runs the dashboard in a Web Worker and displays it with wterm and Ghost
 | `bun run lint` | ESLint |
 | `bun run typecheck` | Next.js route types, then `tsc` |
 | `bun run test` | Vitest in jsdom, including the agent test |
-| `bun run test:compact` | Same suite with isolated threads and half the available cores for test workers. Use it when sharing a machine. It can take longer. |
 | `bun run build` | The production build |
 | `bun run kevelle:check` | The pinned Kevelle files match `tools/kevelle/manifest.json`. |
 | `bun run contrast` | Kevelle's color pairs meet their WCAG contrast minimums in both themes. |
 | `bun run wave-player:check [base-url]` | WavePlayer in a real browser |
 | `bun run tui:check` | scriptc can compile the terminal dashboard. |
+
+On a shared machine, `bun run test:compact` runs the same suite in isolated threads with one test worker per two available cores. It can take longer. Use `bun run test` for the final check.
 
 `bun run typecheck` runs TypeScript 7 through `@typescript/native`. ESLint needs the TypeScript 6 compiler API, so the `typescript` alias stays on 6. Next.js also uses that alias for its build check.
 
