@@ -94,6 +94,7 @@ function Run({
   // Whether the terminal held focus when the app stopped, so focus can move to Restart.
   const [heldFocus, setHeldFocus] = React.useState(false)
   const frame = React.useRef<HTMLDivElement>(null)
+  const bootstrap = React.useRef<Worker | null>(null)
   const worker = React.useRef<Worker | null>(null)
   const { ref, write, focus } = useTerminal()
   const messageId = React.useId()
@@ -152,14 +153,27 @@ function Run({
     (): ToWorker => ({ type: "start", dashboard, columns, rows, theme, reducedMotion })
   )
 
-  // The app starts once the terminal can draw. Until then its first frame would be lost.
   React.useEffect(() => {
-    if (!ready || status !== "running") return
+    if (status !== "running") return
 
     const next = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
-
     next.onmessage = (event: MessageEvent<FromWorker>) => receive(event.data)
     next.onerror = () => end("failed")
+    bootstrap.current = next
+
+    return () => {
+      next.onmessage = null
+      next.onerror = null
+      next.terminate()
+      bootstrap.current = null
+    }
+  }, [dashboard, reducedMotion, status])
+
+  // The app starts once the terminal can draw. Until then its first frame would be lost.
+  React.useEffect(() => {
+    const next = bootstrap.current
+    if (!ready || !next) return
+
     next.postMessage(startMessage())
     worker.current = next
     const stop = dashboard === "ui-lab"
@@ -170,7 +184,6 @@ function Run({
 
     return () => {
       stop?.()
-      next.terminate()
       worker.current = null
     }
   }, [dashboard, ready, reducedMotion, status])
