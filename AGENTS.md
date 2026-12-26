@@ -1,3 +1,13 @@
+## Local verification
+
+When agents share a Mac, use `bun run serial <command> [args...]` for heavy work.
+It uses macOS `lockf` to run one command at a time across this clone's Git worktrees.
+After five minutes waiting it exits 75 without running the command. Report the check as pending.
+
+- During edits, run the affected files first, for example `bun run test components/wave-player/queue.test.ts`.
+- Give one agent the full checks for each revision. Use `bun run serial bun run test` and `bun run serial bun run build`. Share the results and a running baseline with readers checking the same code.
+- Wrap each benchmark comparison in one serial command. Keep setup, long-lived servers and other work outside the lock. Avoid nesting serial commands.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

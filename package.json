@@ -10,6 +10,7 @@
     "lint": "eslint",
     "typecheck": "bun --bun next typegen && tsc --noEmit",
     "test": "bun --bun vitest run",
+    "serial": "sh tools/serial.sh",
     "contrast": "bun tools/contrast.ts",
     "kevelle:check": "bun tools/kevelle/vendor.ts --check",
     "wave-player:check": "bun tools/wave-player/check.ts",
