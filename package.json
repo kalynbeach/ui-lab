@@ -8,6 +8,7 @@
     "build": "bun --bun next build",
     "start": "bun --bun next start",
     "lint": "eslint",
+    "lint:cached": "bun run lint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
     "typecheck": "bun --bun next typegen && tsc --noEmit",
     "test": "bun --bun vitest run",
     "contrast": "bun tools/contrast.ts",

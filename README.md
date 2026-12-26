@@ -125,6 +125,7 @@ The page runs the dashboard in a Web Worker and displays it with wterm and Ghost
 | Command | What it checks |
 | --- | --- |
 | `bun run lint` | ESLint |
+| `bun run lint:cached` | Reuse ESLint results for unchanged files during local edits. Run `bun run lint` after dependency changes and for final verification. |
 | `bun run typecheck` | Next.js route types, then `tsc` |
 | `bun run test` | Vitest in jsdom, including the agent test |
 | `bun run build` | The production build |
