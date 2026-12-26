@@ -42,10 +42,11 @@ type PlaylistOptions = {
     value: TrackId | null,
     details: ChangeDetails<PlaylistSelectReason>
   ) => void
+  onReveal?: (index: number) => void
   onPlay?: (value: TrackId) => void
 }
 
-const PLAY_MOVES: Record<string, (index: number, last: number) => number> = {
+const MOVES: Record<string, (index: number, last: number) => number> = {
   ArrowUp: (index) => Math.max(0, index - 1),
   ArrowDown: (index, last) => Math.min(last, index + 1),
   Home: () => 0,
@@ -62,6 +63,7 @@ export const playlistGrid = definePrimitive({
     current: "value",
     playing: "boolean",
     onSelectedChange: "callback",
+    onReveal: "callback",
     onPlay: "callback",
   },
   controlled: ["selected"],
@@ -81,9 +83,27 @@ export const playlistGrid = definePrimitive({
   api: (context) => {
     const change = createChange(context)
     const items = () => context.store.get().items
+    const typeahead = createTypeahead()
+    const destination = (event: KeyboardEvent, key: string) => {
+      const rows = items()
+      const index = rows.findIndex((row) => row.value === key)
+      const move = MOVES[event.key]
+
+      if (move) return rows[move(index, rows.length - 1)]?.value
+      if (event.key === " " || !isTypeaheadKey(event)) return
+
+      return rows[typeahead(event.key, rows.map((row) => row.label), index)]?.value
+    }
+    const reveal = (key: string) => {
+      const index = items().findIndex((row) => row.value === key)
+      if (index >= 0) context.options().onReveal?.(index)
+    }
     const roving = createRovingFocus(context, {
       slot: "track",
       key: "focused",
+      move: (event, { from }) =>
+        event.ctrlKey || event.metaKey ? undefined : destination(event, from.key),
+      reveal,
       preferred: (cell) => cell.key === chosenOf(context.store.get()),
       claims: (state, cell) => {
         const chosen = chosenOf(state)
@@ -91,13 +111,11 @@ export const playlistGrid = definePrimitive({
         return !state.items.some((item) => item.value === chosen) || cell.key === chosen
       },
     })
-    const typeahead = createTypeahead()
     const plays = new Map<string, HTMLElement>()
     // The row that takes a removed row's place, or the last row when the end left.
     const successor = (index: number | undefined) => {
-      const cells = roving.items()
-
-      return cells[index ?? 0] ?? cells.at(-1)
+      const row = items()[index ?? 0] ?? items().at(-1)
+      return roving.items().find((cell) => cell.key === row?.value)
     }
     const trackRecovery = createFocusRecovery<{ index?: number }>({
       fallback: (lost) => successor(lost.props.index)?.el,
@@ -109,7 +127,6 @@ export const playlistGrid = definePrimitive({
         return cell && (plays.get(cell.key) ?? cell.el)
       },
     })
-    const labels = () => roving.items().map((cell) => byKey(cell.key)?.label ?? "")
 
     const byKey = (key: string) => items().find((item) => item.value === key)
     const byName = (name: string) =>
@@ -162,21 +179,12 @@ export const playlistGrid = definePrimitive({
           }
           return
         }
-        if (roving.keydown(event, el)) return
         if (event.key === "Enter") {
           event.preventDefault()
           choose(byKey(key), event)
           return
         }
-        // Space belongs to the player around the grid, even mid search.
-        if (event.key === " " || !isTypeaheadKey(event)) return
-        const cells = roving.items()
-        const index = typeahead(
-          event.key,
-          labels(),
-          cells.findIndex((cell) => cell.el === el)
-        )
-        if (index !== -1) roving.focus(cells[index].key)
+        roving.keydown(event, el)
       },
       playKeydown(event: KeyboardEvent, el: HTMLElement, key: string) {
         if (event.defaultPrevented) return
@@ -185,16 +193,10 @@ export const playlistGrid = definePrimitive({
           roving.focus(key)
           return
         }
-        const keys = roving.items().map((cell) => cell.key)
-        const move = PLAY_MOVES[event.key]
-        let to: string | undefined
-        if (move) {
-          event.preventDefault()
-          to = keys[move(keys.indexOf(key), keys.length - 1)]
-        } else if (event.key !== " " && isTypeaheadKey(event)) {
-          to = keys[typeahead(event.key, labels(), keys.indexOf(key))]
-        }
+        const to = destination(event, key)
         if (to === undefined) return
+        event.preventDefault()
+        if (!plays.has(to)) reveal(to)
         // The row's track cell keeps the tab stop, so Tab back in lands on this row.
         roving.remember(to)
         plays.get(to)?.focus()
@@ -281,6 +283,7 @@ export const playlistGrid = definePrimitive({
         api.playRow(key)
       },
       on: {
+        focus: (_event, { api, key }) => api.roving.remember(key),
         keydown: (event, { el, api, key }) => {
           if (el) api.playKeydown(event, el, key)
         },

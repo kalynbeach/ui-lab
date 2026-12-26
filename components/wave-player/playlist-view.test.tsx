@@ -112,7 +112,7 @@ function setup(tracks: readonly WavePlayerTrack[] = TRACKS) {
   const row = (title: string) =>
     within(grid())
       .getAllByRole("row")
-      .find((el) => el.textContent?.includes(title))!
+      .find((el) => el.querySelector('[data-slot="marquee-text"]')?.textContent === title)!
   const cell = (title: string) => within(row(title)).getAllByRole("gridcell")[0]
   const playButton = (title: string) =>
     within(row(title)).getByRole("button", { name: `Play ${title}` })
@@ -391,5 +391,80 @@ describe("WavePlayerPlaylist, after review", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
     expect(document.activeElement).toBe(cell("Afterimage"))
+  })
+})
+
+describe("large playlists", () => {
+  const tracks = Array.from({ length: 500 }, (_, index) => ({
+    id: `t${index}`,
+    title: index === 340 ? "Zephyr" : `Track ${index + 1}`,
+    src: `/${index}.mp3`,
+    duration: index + 1,
+  }))
+
+  test("both columns reach unmounted rows and remember one tab stop", async () => {
+    const { user, grid, plays, store, cell, playButton } = setup(tracks)
+
+    expect(grid().getAttribute("aria-rowcount")).toBe("500")
+    expect(grid().querySelector('[aria-rowindex="341"]')).toBeNull()
+    await user.tab()
+    await user.keyboard("z")
+    expect(document.activeElement).toBe(cell("Zephyr"))
+    expect(document.activeElement?.closest('[role="row"]')?.getAttribute("aria-rowindex")).toBe("341")
+    await user.keyboard("{ArrowDown}{Enter}")
+    expect(store.getSnapshot().selected).toBe("t341")
+    expect(plays).toEqual([])
+
+    await user.keyboard("{ArrowRight}{End}")
+    expect(document.activeElement).toBe(playButton("Track 500"))
+    await user.keyboard("{Home}")
+    expect(document.activeElement).toBe(playButton("Track 1"))
+    await user.keyboard("z{Enter}")
+    expect(document.activeElement).toBe(playButton("Zephyr"))
+    expect(plays).toEqual(["/340.mp3"])
+    expect([...grid().querySelectorAll('[tabindex="0"]')]).toEqual([cell("Zephyr")])
+    expect(store.getSnapshot().selected).toBe("t340")
+  })
+
+  test("a distant Play button keeps focus across reorder and recovers after removal", async () => {
+    const { store, user, playButton } = setup(tracks)
+    await user.tab()
+    await user.keyboard("{ArrowRight}{End}")
+    const reordered = [...tracks.slice(0, 200), tracks[499], ...tracks.slice(200, 499)]
+    act(() => store.setTracks(reordered))
+    expect(document.activeElement).toBe(playButton("Track 500"))
+
+    act(() => store.setTracks(tracks.slice(0, -1)))
+    await act(() => Promise.resolve())
+    expect(document.activeElement).toBe(playButton("Track 201"))
+  })
+
+  test("growing past the window threshold keeps the focused track and its tab stop", async () => {
+    const { store, user, grid, cell } = setup(tracks.slice(0, 50))
+    await user.tab()
+    await user.keyboard("{End}")
+    const last = cell("Track 50")
+    act(() => store.setTracks(tracks))
+    expect(document.activeElement).toBe(last)
+    expect([...grid().querySelectorAll('[tabindex="0"]')]).toEqual([last])
+    await user.keyboard("{ArrowDown}")
+    expect(document.activeElement).toBe(cell("Track 51"))
+  })
+
+  test("agents can play an unmounted site track and cannot see or play selected files", async () => {
+    const { store, plays, grid } = setup(tracks)
+    act(() => store.addFiles([new File(["x"], "private.mp3", { type: "audio/mpeg" })]))
+    expect(grid().querySelector('[aria-rowindex="501"]')?.getAttribute("aria-selected")).toBe("true")
+    const entry = agent.snapshot().find((item) => !item.offPage && item.label === "Playlist")
+    expect(entry?.more).toBe(500)
+    expect(JSON.stringify(entry)).not.toMatch(/private|file:0/)
+    const matches = await agent.query({ within: "Playlist", text: "private" })
+    expect(matches).toMatchObject([{ label: "Playlist", items: [] }])
+    expect(grid().querySelector('[aria-rowindex="341"]')).toBeNull()
+
+    for (const name of ["private", "file:0", "Zephyr"]) {
+      await act(() => agent.act({ steps: [{ ref: "Playlist", action: "play", args: [name] }] }))
+    }
+    expect(plays).toEqual(["/340.mp3"])
   })
 })
