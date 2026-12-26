@@ -111,8 +111,7 @@ export function preload(url: URL, signal: AbortSignal): Promise<void> {
 /**
  * A track's peaks: fetch the whole file, decode it at a low rate on an
  * OfflineAudioContext that only decodes, and reduce it to PEAK_RESOLUTION
- * values. Each attempt decodes a fresh copy, because decodeAudioData()
- * detaches the buffer it reads.
+ * values.
  */
 export async function decodePeaks(
   media: File | URL,
@@ -136,7 +135,7 @@ export async function decodePeaks(
         continue
       }
 
-      const buffer = await context.decodeAudioData(bytes.slice(0))
+      const buffer = await context.decodeAudioData(bytes)
 
       if (signal.aborted) return null
 
