@@ -18,6 +18,10 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [test, static-and-build]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -37,20 +41,26 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Test
+        if: matrix.task == 'test'
+        run: bun run test
+
       - name: Check pinned Kevelle files
+        if: matrix.task == 'static-and-build'
         run: bun run kevelle:check
 
       - name: Lint
+        if: matrix.task == 'static-and-build'
         run: bun run lint
 
       - name: Typecheck
+        if: matrix.task == 'static-and-build'
         run: bun run typecheck
 
       - name: Contrast
+        if: matrix.task == 'static-and-build'
         run: bun run contrast
 
-      - name: Test
-        run: bun run test
-
       - name: Build
+        if: matrix.task == 'static-and-build'
         run: bun run build

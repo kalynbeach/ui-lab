@@ -126,7 +126,7 @@ The page runs the dashboard in a Web Worker and displays it with wterm and Ghost
 | --- | --- |
 | `bun run lint` | ESLint |
 | `bun run typecheck` | Next.js route types, then `tsc` |
-| `bun run test` | Vitest in jsdom, including the agent test |
+| `bun run test` | Vitest in Node for core logic and tooling, and jsdom for browser and agent tests |
 | `bun run build` | The production build |
 | `bun run kevelle:check` | The pinned Kevelle files match `tools/kevelle/manifest.json`. |
 | `bun run contrast` | Kevelle's color pairs meet their WCAG contrast minimums in both themes. |

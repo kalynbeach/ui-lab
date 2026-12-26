@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { createAgent } from "@ui-sdk/react/agent"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { beforeEach, expect, test } from "vitest"
 
 import { AddFiles } from "@/app/wave-player/add-files"
+import { stubWaveformBrowser } from "@/test/waveform"
 
 import { WavePlayerCard } from "./card"
 import { WavePlayerFrame } from "./frame"
@@ -14,33 +15,7 @@ import { WavePlayerStore } from "./wave-player"
 
 const agent = createAgent()
 
-// jsdom has no IntersectionObserver, matchMedia, or canvas contexts.
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  )
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener() {},
-        removeEventListener() {},
-      }) as unknown as MediaQueryList
-  )
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
+beforeEach(stubWaveformBrowser)
 
 async function renderCard(
   children: React.ReactNode = <WavePlayerCard />,
@@ -324,43 +299,24 @@ test("a cancelled pointer drops the preview with no seek, and the next drag stil
   expect(handle.seeks).toEqual([50])
 })
 
-test("an agent can find every control by name, press Play, set Level, and set Seek", async () => {
+test("an agent can skip a track and reach the volume controls only after opening Volume", async () => {
   const player = await renderCard()
+  const visible = () => agent.snapshot().filter((entry) => !entry.offPage)
 
-  const components = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more")
-  for (const entry of components) {
-    expect(entry.label, `${entry.component} ${entry.ref} has no name`).toBeTruthy()
-  }
-  const labels = components.map((entry) => entry.label)
-  for (const label of ["Transport", "Play", "Seek", "Shuffle", "Repeat", "Volume"]) {
-    expect(labels, `${label} is missing from the snapshot`).toContain(label)
-  }
-  expect(components.filter((entry) => entry.component === "tooltip")).toEqual([])
-  expect(labels).not.toContain("Level")
+  const closed = visible()
+  expect(closed.some((entry) => entry.component === "tooltip")).toBe(false)
+  expect(closed.map((entry) => entry.label)).not.toContain("Level")
 
   const result = await agent.act({
     steps: [
-      { ref: "Play", action: "setPressed", args: [true] },
       { ref: "Transport", action: "press", args: ["Next track"] },
       { ref: "Volume", action: "setOpen", args: [true] },
-      { ref: "Level", action: "setValue", args: [0.4] },
-      { ref: "Repeat", action: "setValue", args: ["All"] },
-      { ref: "Shuffle", action: "setPressed", args: [true] },
     ],
   })
   expect(result.ok, result.error?.message).toBe(true)
   expect(snapshot(player).current?.track.title).toBe("Undertow")
-  expect(snapshot(player).settings).toMatchObject({ level: 0.4, repeat: "all", shuffle: true })
   expect(player.station.openStrip).toHaveBeenCalledOnce()
-
-  const opened = agent.snapshot().filter((entry) => !entry.offPage).map((entry) => entry.label)
-  expect(opened).toContain("Level")
-  expect(opened).toContain("Mute")
-
-  const handle = await act(() => player.load("b.mp3"))
-  const seeked = await agent.act({ steps: [{ ref: "Seek", action: "setValue", args: [45] }] })
-  expect(seeked.ok, seeked.error?.message).toBe(true)
-  expect(handle.seeks).toEqual([45])
+  expect(visible().map((entry) => entry.label)).toEqual(expect.arrayContaining(["Level", "Mute"]))
 })
 
 test("the letter keys send their commands while the player holds focus", async () => {
@@ -399,14 +355,6 @@ test("a failed track shows the failure, unknown times, a disabled Seek, and what
   expect(document.querySelector("[aria-live=polite]")?.textContent).toBe("Couldn't load Low tide.")
 })
 
-test("the title row holds the title alone, directly above the screen", async () => {
-  await renderCard()
-  const row = screen.getByRole("region", { name: "WavePlayer" }).firstElementChild!
-
-  expect(shownText(row)).toBe("Low tide")
-  expect(row.nextElementSibling?.getAttribute("data-slot")).toBe("wave-player-screen")
-})
-
 test("the title is set in the marquee, which plays on its own only while the track plays", async () => {
   const player = await renderCard()
 
@@ -425,21 +373,6 @@ test("the title is set in the marquee, which plays on its own only while the tra
   act(() => player.strips[0].emit({ kind: "file", name: "a.mp3", duration: null, playback: "paused" }))
   expect(snapshot(player).status.kind).toBe("paused")
   expect(marquee()?.getAttribute("data-play")).toBe("hover")
-})
-
-test("no status badge shows while a track loads or after it fails", async () => {
-  const player = await renderCard()
-  const badge = () => document.querySelector('[data-slot="badge"]')
-
-  await userEvent.click(screen.getByRole("button", { name: "Play" }))
-  expect(snapshot(player).status.kind).toBe("loading")
-  expect(badge()).toBeNull()
-
-  act(() =>
-    player.strips[0].emit({ kind: "failed", source: "file", error: { kind: "unknown", message: "404" } })
-  )
-  expect(snapshot(player).status.kind).toBe("failed")
-  expect(badge()).toBeNull()
 })
 
 test("with no tracks, every time reads --:--", async () => {

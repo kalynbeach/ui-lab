@@ -2,39 +2,14 @@ import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import * as React from "react"
 import { renderToString } from "react-dom/server"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { beforeEach, expect, test, vi } from "vitest"
+
+import { stubWaveformBrowser } from "@/test/waveform"
 
 import { DEFAULT_WAVEFORM_CONFIG, type WaveformConfig } from "./settings"
 import { Waveform, WaveformProvider } from "./waveform"
 
-// jsdom has no IntersectionObserver, matchMedia, or canvas contexts; every
-// browser the waveform supports has the first two.
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  )
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener() {},
-        removeEventListener() {},
-      }) as unknown as MediaQueryList
-  )
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
+beforeEach(stubWaveformBrowser)
 
 function Screen() {
   return (

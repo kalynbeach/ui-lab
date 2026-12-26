@@ -4,6 +4,8 @@
  * reads differently in two places.
  */
 
+import type { WaveformHold } from "@/components/waveform/figure"
+
 import type {
   FailReason,
   PlayerState,
@@ -11,8 +13,7 @@ import type {
   WavePlayerStatus,
 } from "./model"
 
-/** What the screen's figure does. kevelle/waveform's WaveformHold; tools/wave-player/look.test.ts pins the two both ways. */
-export type WavePlayerHold = "frozen" | "still"
+export type WavePlayerHold = WaveformHold
 
 export type StatusView = {
   /** The Play toggle's glyph. */
