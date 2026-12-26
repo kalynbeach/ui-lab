@@ -154,6 +154,13 @@ bun run wave-player:check http://localhost:3100
 
 ### What the browser check covers
 
+For layout and keyboard edits, run `bun run wave-player:check http://localhost:3100 --layout`.
+It checks each route at both widths for the expected parts, accessible names, horizontal overflow, Tab stops, and stray tooltips.
+Omit `--layout` for final verification, including playback, screenshots, settings, and Playlist interactions.
+
+While reproducing a failure, add `--fail-fast` to either command. It checks route responses before opening Chromium
+and stops at the first bad response or failed browser check. Omit it to collect all failures.
+
 The check visits `/wave-player` and each variant route at 1280 and 390 pixels wide. `ROUTES` at the top of `tools/wave-player/check.ts` lists what each route must have and must not have. For example, the bar has Progress and no Seek slider, and `/wave-player/playlist` has Playlist rows and no transport. A route fails when it answers with any status but 200, when it lacks a part that `ROUTES` requires, or when it shows a part that `ROUTES` rules out. The check reports SKIP only where `ROUTES` says the route lacks what that check needs.
 
 On every route, the check confirms that each control has a name, that Tab reaches every control, and that the page has no horizontal scroll. After each check, and before it reloads the page in the settings check, it fails if a closed tooltip is still drawn. Before anything plays, it stores muted settings, reloads the page, and reads the stored settings back. On a route with transport, it also confirms that Mute is pressed, and then it:

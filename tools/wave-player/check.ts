@@ -9,11 +9,23 @@
 import { mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { parseArgs } from "node:util"
 
 import { TRACKS } from "../../app/wave-player/tracks"
 import { DEFAULT_SETTINGS, parseSettings, serializeSettings } from "../../components/wave-player/settings"
 
-const BASE = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "")
+const {
+  values: { layout, "fail-fast": failFast },
+  positionals,
+} = parseArgs({
+  options: { layout: { type: "boolean" }, "fail-fast": { type: "boolean" } },
+  allowPositionals: true,
+})
+if (positionals.length > 1) {
+  console.error("Usage: bun run wave-player:check [base-url] [--layout] [--fail-fast]")
+  process.exit(2)
+}
+const BASE = (positionals[0] ?? "http://localhost:3000").replace(/\/$/, "")
 const WIDTHS = [1280, 390] as const
 
 type Width = (typeof WIDTHS)[number]
@@ -381,7 +393,7 @@ const needsRemaining = ({ route }: At) =>
 const needsRows = ({ route, width }: At) =>
   route.rows.includes(width) ? null : `${route.path} shows no Playlist rows at ${width} px`
 
-const CHECKS: readonly Check[] = [
+const LAYOUT: readonly Check[] = [
   {
     name: "has its parts",
     gate: true,
@@ -488,6 +500,9 @@ const CHECKS: readonly Check[] = [
       return `${stops} tab stops, all reached`
     },
   },
+]
+
+const PLAYBACK: readonly Check[] = [
   {
     name: "muted before play",
     gate: true,
@@ -824,6 +839,8 @@ const CHECKS: readonly Check[] = [
   },
 ]
 
+const CHECKS = layout ? LAYOUT : [...LAYOUT, ...PLAYBACK]
+
 async function runRoute(route: Route, width: Width): Promise<Row[]> {
   const rows: Row[] = []
   const at: At = { route, width, slug: `${route.path.replaceAll("/", "-").replace(/^-/, "")}-${width}` }
@@ -854,6 +871,9 @@ async function runRoute(route: Route, width: Width): Promise<Row[]> {
     }
     rows.push(row(check.name, outcome))
 
+    if (failFast && outcome.result === "FAIL") {
+      throw new Failed(`${route.path} at ${width}px, ${check.name}: ${outcome.measured}`)
+    }
     if (check.gate && outcome.result === "FAIL") {
       for (const rest of CHECKS.slice(index + 1)) {
         const reason = rest.skip?.(at) ?? null
@@ -879,8 +899,25 @@ function table(rows: readonly Row[]): string {
   return [line(head), widths.map((w) => "-".repeat(w)).join("  "), ...rows.map(line)].join("\n")
 }
 
+async function routeFailure(route: Route): Promise<Row | null> {
+  const response = await fetch(BASE + route.path)
+  await response.body?.cancel()
+  if (response.status === 200) return null
+
+  return { route: route.path, width: "-", check: "route answers", result: "FAIL", measured: `HTTP ${response.status}` }
+}
+
 async function main() {
-  mkdirSync(SHOTS, { recursive: true })
+  if (failFast) {
+    for (const route of ROUTES) {
+      const failure = await routeFailure(route)
+      if (failure) {
+        console.error(table([failure]))
+        process.exit(1)
+      }
+    }
+  }
+  if (!layout) mkdirSync(SHOTS, { recursive: true })
   const rows: Row[] = []
   let failure: unknown = null
 
@@ -893,10 +930,9 @@ async function main() {
     }
 
     for (const route of ROUTES) {
-      const status = (await fetch(BASE + route.path)).status
-
-      if (status !== 200) {
-        rows.push({ route: route.path, width: "-", check: "route answers", result: "FAIL", measured: `HTTP ${status}` })
+      const error = failFast ? null : await routeFailure(route)
+      if (error) {
+        rows.push(error)
         continue
       }
       for (const width of WIDTHS) rows.push(...(await runRoute(route, width)))
@@ -912,8 +948,12 @@ async function main() {
   }
 
   if (rows.length > 0) console.log(table(rows))
-  console.log(`\nScreenshots: ${SHOTS}`)
-  console.log("Sound was not checked by ear: Chromium ran with --mute-audio and the player muted.")
+  if (layout) {
+    console.log("\nLayout only. Playback and settings were not checked.")
+  } else {
+    console.log(`\nScreenshots: ${SHOTS}`)
+    console.log("Sound was not checked by ear: Chromium ran with --mute-audio and the player muted.")
+  }
 
   if (failure !== null) {
     console.error(`\nStopped early: ${failure instanceof Error ? failure.message : String(failure)}`)
