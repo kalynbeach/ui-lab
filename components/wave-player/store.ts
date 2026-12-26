@@ -96,6 +96,8 @@ const PLAYER_CEILING = 0.5
 /** A metadata probe that hears nothing for this long counts as failed, so it can't hold up the probes behind it. */
 export const PROBE_TIMEOUT_MS = 10_000
 
+export const DURATION_BATCH_MS = 200
+
 /** How long a settings write waits for more changes. release() writes at once, and so does the page when it is hidden or goes away. */
 export const SAVE_DELAY_MS = 250
 
@@ -285,6 +287,8 @@ export function createPlayerStore(
   /** Loads that ran to an end and must not run again: failed probes and decodes, and finished preloads. */
   const settled = new Set<string>()
   const running = new Map<string, () => void>()
+  let pendingProbes: Load[] = []
+  let cancelDurationBatch: (() => void) | null = null
   const needs: Record<Need, number> = { durations: 0, current: 0, peaks: 0 }
   let position = toSeconds(0)
   /** A seek bar drag's target, tied to the track and the load (token) it began on. */
@@ -322,6 +326,8 @@ export function createPlayerStore(
   }
 
   function commit(): void {
+    cancelDurationBatch?.()
+    cancelDurationBatch = null
     converge()
     save()
 
@@ -619,14 +625,20 @@ export function createPlayerStore(
         running.delete(key)
       }
 
-    const probe = wanted.find((load) => load.kind === "duration")
+    pendingProbes = wanted
+      .filter((load) => load.kind === "duration" && !running.has(loadKey(load)))
+      .reverse()
 
     const probing = [...running.keys()].some((key) =>
       key.startsWith("duration:")
     )
 
     // One probe at a time, in priority order.
-    if (probe && !probing) start(probe)
+    if (!probing) {
+      const probe = pendingProbes.pop()
+
+      if (probe) start(probe)
+    }
 
     for (const load of wanted)
       if (load.kind !== "duration" && !running.has(loadKey(load))) start(load)
@@ -675,7 +687,19 @@ export function createPlayerStore(
         if (duration === null) settled.add(key)
         else probed.set(load.id, duration)
 
-        commit()
+        const next =
+          load.id === snapshot.current?.track.id ? undefined : pendingProbes.pop()
+
+        if (!next) {
+          commit()
+
+          return
+        }
+
+        if (duration !== null)
+          cancelDurationBatch ??= env.setTimer(commit, DURATION_BATCH_MS)
+
+        start(next)
       })
 
       return
@@ -903,6 +927,9 @@ export function createPlayerStore(
     },
     release() {
       flushSave()
+      cancelDurationBatch?.()
+      cancelDurationBatch = null
+      pendingProbes = []
       token += 1
       handle = null
       pendingSeek = null

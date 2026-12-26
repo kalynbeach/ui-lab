@@ -15,7 +15,14 @@ import {
 } from "@/lib/audio/index"
 
 import type { WavePlayerTrack } from "./playlist"
-import { browserEnv, createPlayerStore, SAVE_DELAY_MS, type PlayerEnv } from "./store"
+import {
+  browserEnv,
+  createPlayerStore,
+  DURATION_BATCH_MS,
+  PROBE_TIMEOUT_MS,
+  SAVE_DELAY_MS,
+  type PlayerEnv,
+} from "./store"
 
 const TRACKS: readonly WavePlayerTrack[] = [
   { id: "a", title: "Low tide", src: "/a.mp3" },
@@ -853,6 +860,128 @@ describe("scrub", () => {
     store.playhead.preview(20)
 
     expect(store.playhead.position()).toBe(0)
+  })
+})
+
+describe("playlist durations", () => {
+  function probing() {
+    const { store, env, elapse } = setup()
+    const probes: {
+      media: File | URL
+      signal: AbortSignal
+      finish: (duration: number | null) => Promise<void>
+    }[] = []
+
+    vi.mocked(env.probeDuration).mockImplementation((media, signal) => {
+      const { promise, resolve } = Promise.withResolvers<Seconds | null>()
+
+      probes.push({
+        media,
+        signal,
+        async finish(duration) {
+          resolve(duration === null ? null : toSeconds(duration))
+          await promise
+        },
+      })
+
+      return promise
+    })
+
+    const durations = () => store.getSnapshot().tracks.map((track) => track.duration)
+    const drop = store.retain("durations")
+
+    return { store, probes, elapse, durations, drop }
+  }
+
+  test("probes one at a time and publishes the current track and the last batch immediately", async () => {
+    const { store, probes, durations } = probing()
+    const updates: ReturnType<typeof durations>[] = []
+    store.subscribe(() => updates.push(durations()))
+
+    expect(probes).toHaveLength(1)
+    await probes[0].finish(10)
+    expect(store.getSnapshot().current?.track.duration).toBe(10)
+    expect(probes).toHaveLength(2)
+    await probes[1].finish(20)
+    expect(durations()).toEqual([10, null, null])
+    expect(probes).toHaveLength(3)
+    await probes[2].finish(30)
+
+    expect(updates).toEqual([[10, null, null], [10, 20, 30]])
+    expect(probes).toHaveLength(3)
+  })
+
+  test("a newly idle current track goes next, even when it is last in the list", async () => {
+    const { store, probes, durations } = probing()
+    store.send({ type: "play-track", id: "c" })
+    store.send({ type: "pause" })
+
+    expect(probes).toHaveLength(1)
+    await probes[0].finish(10)
+    expect(probes[1].media).toEqual(new URL("https://site.test/c.mp3"))
+    await probes[1].finish(30)
+    expect(store.getSnapshot().current?.track.duration).toBe(30)
+    expect(probes[2].media).toEqual(new URL("https://site.test/b.mp3"))
+    await probes[2].finish(20)
+    expect(durations()).toEqual([10, 20, 30])
+  })
+
+  test("publishes progress while a slow probe is pending and ignores its late result", async () => {
+    const { store, probes, durations, elapse } = probing()
+    await probes[0].finish(10)
+    await probes[1].finish(20)
+    elapse(DURATION_BATCH_MS)
+    expect(durations()).toEqual([10, 20, null])
+    expect(probes).toHaveLength(3)
+
+    elapse(PROBE_TIMEOUT_MS)
+    expect(probes[2].signal.aborted).toBe(true)
+    await probes[2].finish(30)
+    store.retain("durations")
+    expect(durations()).toEqual([10, 20, null])
+    expect(probes).toHaveLength(3)
+  })
+
+  test("a failed final probe flushes earlier results and stays settled", async () => {
+    const { store, probes, durations } = probing()
+    await probes[0].finish(10)
+    await probes[1].finish(20)
+    await probes[2].finish(null)
+    expect(durations()).toEqual([10, 20, null])
+    store.retain("durations")
+    expect(probes).toHaveLength(3)
+  })
+
+  test.each(["release", "drop demand"])("%s cancels pending work but keeps completed durations", async (action) => {
+    const { store, probes, durations, drop, elapse } = probing()
+    await probes[0].finish(10)
+    await probes[1].finish(20)
+    if (action === "release") store.release()
+    else drop()
+    expect(probes[2].signal.aborted).toBe(true)
+    expect(durations()).toEqual([10, 20, null])
+    elapse(DURATION_BATCH_MS)
+    expect(probes).toHaveLength(3)
+
+    store.retain("durations")
+    expect(probes).toHaveLength(4)
+    await probes[2].finish(99)
+    expect(durations()).toEqual([10, 20, null])
+    await probes[3].finish(30)
+    expect(durations()).toEqual([10, 20, 30])
+  })
+
+  test("replacing sources discards both buffered and in-flight results", async () => {
+    const { store, probes, durations } = probing()
+    await probes[0].finish(10)
+    await probes[1].finish(20)
+    store.setTracks([TRACKS[0], { ...TRACKS[1], src: "/new.mp3" }])
+    expect(probes[2].signal.aborted).toBe(true)
+    expect(durations()).toEqual([10, null])
+    expect(probes[3].media).toEqual(new URL("https://site.test/new.mp3"))
+    await probes[2].finish(30)
+    await probes[3].finish(40)
+    expect(durations()).toEqual([10, 40])
   })
 })
 
