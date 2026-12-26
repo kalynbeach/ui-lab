@@ -41,36 +41,19 @@ export function publishPlayer(store: PlayerStore, requests: () => number) {
   const channel = openPlayerChannel()
   if (!channel) return
 
-  let release: (() => void) | undefined
-  let expiry: ReturnType<typeof setTimeout> | undefined
-  function stopSampling() {
-    release?.()
-    release = undefined
-  }
-
   channel.onmessage = ({ data }) => {
     if (data !== "snapshot") return
     const { feed, status } = store.getSnapshot()
-    const playing = status.kind === "playing" && !document.hidden
-    const timed = status.kind === "paused" || (playing && release !== undefined)
-    if (playing) {
-      release ??= store.playhead.subscribe(() => {})
-      clearTimeout(expiry)
-      expiry = setTimeout(stopSampling, 2500)
-    } else stopSampling()
+    const timed = status.kind === "paused" || (status.kind === "playing" && !document.hidden)
     channel.postMessage({
       tab: performance.timeOrigin,
       state: status.kind,
-      seconds: timed && !store.playhead.scrubbing() ? store.playhead.position() : null,
+      seconds: timed && !store.playhead.scrubbing() ? store.getPlaybackPosition() : null,
       sampleRate: feed?.sampleRate ?? null,
       droppedFrames: feed?.stats().droppedFrames ?? null,
       requests: requests(),
     } satisfies PlayerReport)
   }
 
-  return () => {
-    clearTimeout(expiry)
-    stopSampling()
-    channel.close()
-  }
+  return () => channel.close()
 }
