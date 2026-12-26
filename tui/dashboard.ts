@@ -1,4 +1,4 @@
-import { runApp } from "tui"
+import { createTestApp, runApp } from "tui"
 import { agentServer } from "tui/agent"
 import { startClock } from "./dashboard/clock.ts"
 import { createLocal } from "./local.ts"
@@ -8,14 +8,17 @@ import { createDashboard } from "./dashboard/view.ts"
 interface CliOptions {
   theme: ThemeMode
   reducedMotion: boolean
+  snapshot: boolean
 }
 
 function parseArgs(argv: readonly string[]): CliOptions {
-  const options: CliOptions = { theme: "dark", reducedMotion: false }
+  const options: CliOptions = { theme: "dark", reducedMotion: false, snapshot: false }
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index] ?? ""
     if (arg === "--reduced-motion") {
       options.reducedMotion = true
+    } else if (arg === "--snapshot") {
+      options.snapshot = true
     } else if (arg === "--theme" || arg.startsWith("--theme=")) {
       const value = arg === "--theme" ? (argv[++index] ?? "") : arg.slice("--theme=".length)
       if (value !== "dark" && value !== "light") {
@@ -40,6 +43,16 @@ async function main(): Promise<void> {
   })
   const model = dashboard.getModel()
   const local = process.argv[2] === "mcp" ? undefined : createLocal((change) => model.update(change))
+  if (local && options.snapshot) {
+    try {
+      await local.initialRefresh
+      const snapshot = createTestApp({ columns: 108, rows: 36, view: dashboard.view })
+      process.stdout.write(snapshot.screen().join("\n") + "\n")
+    } finally {
+      local.close()
+    }
+    return
+  }
   const app = runApp({
     view: dashboard.view,
     keys: dashboard.keys,
