@@ -1,38 +1,14 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { beforeEach, expect, test, vi } from "vitest"
+
+import { stubWaveformBrowser } from "@/test/waveform"
 
 import { TEST_TRACKS, testPlayer } from "./testing"
 import { WavePlayerStore } from "./wave-player"
 import { WavePlayerWithPlaylist } from "./with-playlist"
 
-// jsdom has no IntersectionObserver, matchMedia, or canvas contexts.
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  )
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener() {},
-        removeEventListener() {},
-      }) as unknown as MediaQueryList
-  )
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
+beforeEach(stubWaveformBrowser)
 
 async function renderWithPlaylist({ width = 390 } = {}) {
   const measures: ResizeObserverCallback[] = []

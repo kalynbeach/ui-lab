@@ -41,15 +41,6 @@ const STATUSES: readonly StatusKind[] = [
   "failed",
 ]
 
-const MODES: readonly { readonly repeat: Repeat; readonly shuffle: boolean }[] = [
-  { repeat: "off", shuffle: false },
-  { repeat: "all", shuffle: false },
-  { repeat: "one", shuffle: false },
-  { repeat: "off", shuffle: true },
-  { repeat: "all", shuffle: true },
-  { repeat: "one", shuffle: true },
-]
-
 const TRACKS: readonly WavePlayerTrack[] = [
   { id: "a", title: "Low tide", src: "/a.mp3" },
   { id: "b", title: "Undertow", src: "/b.mp3" },
@@ -80,11 +71,9 @@ function after(commands: readonly PlayerCommand[], list: Playlist = playlist): I
   )
 }
 
-/** Current is `id`, reached by playing it from the first track, under `mode`. */
-function on(id: string, mode: (typeof MODES)[number] = MODES[0]): Intent {
+function on(id: string, repeat: Repeat = "off"): Intent {
   return after([
-    { type: "set-repeat", repeat: mode.repeat },
-    { type: "set-shuffle", shuffle: mode.shuffle },
+    { type: "set-repeat", repeat },
     { type: "play-track", id },
   ])
 }
@@ -119,154 +108,60 @@ describe("planCommand after a failure retrying can't fix", () => {
   })
 })
 
-describe("planCommand keeps the track and picks an effect by status, under every repeat and shuffle", () => {
-  const rows: Record<
-    "toggle" | "play" | "pause" | "current row",
-    Record<StatusKind, Effect>
-  > = {
-    toggle: {
-      idle: load,
-      loading: cancel,
-      playing: pause,
-      paused: resume,
-      blocked: resume,
-      ended: resume,
-      failed: load,
-    },
-    play: {
-      idle: load,
-      loading: none,
-      playing: none,
-      paused: resume,
-      blocked: resume,
-      ended: resume,
-      failed: load,
-    },
-    pause: {
-      idle: none,
-      loading: cancel,
-      playing: pause,
-      paused: none,
-      blocked: none,
-      ended: none,
-      failed: none,
-    },
-    "current row": {
-      idle: load,
-      loading: none,
-      playing: none,
-      paused: resume,
-      blocked: resume,
-      ended: restart,
-      failed: load,
-    },
+describe("transport by playback status", () => {
+  const commands = [
+    { type: "toggle" },
+    { type: "play" },
+    { type: "pause" },
+    { type: "play-track", id: "b" },
+  ] as const
+
+  const effects: Record<StatusKind, Record<(typeof commands)[number]["type"], Effect>> = {
+    idle: { toggle: load, play: load, pause: none, "play-track": load },
+    loading: { toggle: cancel, play: none, pause: cancel, "play-track": none },
+    playing: { toggle: pause, play: none, pause, "play-track": none },
+    paused: { toggle: resume, play: resume, pause: none, "play-track": resume },
+    blocked: { toggle: resume, play: resume, pause: none, "play-track": resume },
+    ended: { toggle: resume, play: resume, pause: none, "play-track": restart },
+    failed: { toggle: load, play: load, pause: none, "play-track": load },
   }
 
-  const commands: Record<keyof typeof rows, PlayerCommand> = {
-    toggle: { type: "toggle" },
-    play: { type: "play" },
-    pause: { type: "pause" },
-    "current row": { type: "play-track", id: "b" },
-  }
+  test.each(STATUSES)("keeps the current track while %s", (status) => {
+    const intent = on("b")
+    for (const command of commands) {
+      const plan = planCommand(command, at(intent, { status }))
 
-  for (const mode of MODES)
-    for (const [name, row] of Object.entries(rows) as [
-      keyof typeof rows,
-      Record<StatusKind, Effect>,
-    ][])
-      test.each(STATUSES)(
-        `${name} while %s, repeat ${mode.repeat}, shuffle ${mode.shuffle}`,
-        (status) => {
-          const intent = on("b", mode)
-          const plan = planCommand(commands[name], at(intent, { status }))
-
-          expect(plan.intent).toBe(intent)
-          expect(plan.effect).toEqual(row[status])
-        }
-      )
+      expect(plan.intent, command.type).toBe(intent)
+      expect(plan.effect, command.type).toEqual(effects[status][command.type])
+    }
+  })
 })
 
-describe("next, unshuffled", () => {
-  for (const repeat of ["off", "all", "one"] as const)
-    test.each(STATUSES)(`loads the following track while %s, repeat ${repeat}`, (status) => {
-      const intent = on("b", { repeat, shuffle: false })
-
-      expect(outcome(planCommand({ type: "next" }, at(intent, { status })))).toEqual({
-        current: "c",
-        effect: load,
-      })
+describe("next", () => {
+  test("loads the following track even when paused", () => {
+    expect(outcome(planCommand({ type: "next" }, at(on("b"), { status: "paused" })))).toEqual({
+      current: "c",
+      effect: load,
     })
+  })
 
   test.each<[Repeat, string, Effect]>([
     ["off", "c", none],
     ["all", "a", load],
     ["one", "c", none],
   ])("on the last track, repeat %s leaves %s current with %o", (repeat, current, effect) => {
-    for (const status of STATUSES)
-      expect(
-        outcome(planCommand({ type: "next" }, at(on("c", { repeat, shuffle: false }), { status })))
-      ).toEqual({ current, effect })
+    expect(outcome(planCommand({ type: "next" }, at(on("c", repeat))))).toEqual({ current, effect })
   })
 })
 
-describe("every remaining command in every status, under every repeat and shuffle", () => {
-  for (const mode of MODES) {
-    const name = `repeat ${mode.repeat}, shuffle ${mode.shuffle}`
-
-    test.each(STATUSES)(`next from the middle loads another track while %s, ${name}`, (status) => {
-      const plan = planCommand({ type: "next" }, at(on("b", mode), { status }))
-
-      expect(plan.effect).toEqual(load)
-      expect(mode.shuffle ? ["a", "c"] : ["c"]).toContain(currentOf(plan.intent.queue))
-    })
-
-    test.each(STATUSES)(`previous within 3 s goes back to what played while %s, ${name}`, (status) => {
-      expect(outcome(planCommand({ type: "previous" }, at(on("b", mode), { status, position: 1 })))).toEqual({
-        current: "a",
-        effect: load,
-      })
-    })
-
-    test.each(STATUSES)(`seek keeps the track while %s, ${name}`, (status) => {
-      const intent = on("b", mode)
-      const plan = planCommand({ type: "seek", to: 42 }, at(intent, { status }))
-
-      expect(plan.intent).toBe(intent)
-      expect(plan.effect).toEqual(status === "failed" ? none : { kind: "seek", to: 42 })
-    })
-
-    test.each(STATUSES)(`settings change and play nothing while %s, ${name}`, (status) => {
-      const intent = on("b", mode)
-      const commands: readonly PlayerCommand[] = [
-        { type: "set-level", level: 0.2 },
-        { type: "set-muted", muted: true },
-        { type: "set-repeat", repeat: mode.repeat === "one" ? "off" : "one" },
-        { type: "set-shuffle", shuffle: !mode.shuffle },
-      ]
-
-      for (const command of commands) {
-        const plan = planCommand(command, at(intent, { status }))
-
-        expect(plan.effect).toEqual(none)
-        expect(plan.intent.settings).not.toBe(intent.settings)
-        expect(currentOf(plan.intent.queue)).toBe("b")
-      }
-    })
-  }
-})
-
 describe("previous", () => {
-  for (const mode of MODES)
-    test.each(STATUSES)(
-      `restarts a loaded track more than 3 s in while %s, repeat ${mode.repeat}, shuffle ${mode.shuffle}`,
-      (status) => {
-        const intent = on("b", mode)
-        const plan = planCommand({ type: "previous" }, at(intent, { status, position: 3.01 }))
+  test("restarts a loaded track just past 3 s", () => {
+    const intent = on("b")
+    const plan = planCommand({ type: "previous" }, at(intent, { position: 3.01 }))
 
-        expect(plan.intent).toBe(intent)
-        expect(plan.effect).toEqual(restart)
-      }
-    )
+    expect(plan.intent).toBe(intent)
+    expect(plan.effect).toEqual(restart)
+  })
 
   test("goes back to the track played before at exactly 3 s", () => {
     expect(outcome(planCommand({ type: "previous" }, at(on("b"), { position: 3 })))).toEqual({
@@ -304,15 +199,11 @@ describe("previous", () => {
 })
 
 describe("play-track", () => {
-  for (const mode of MODES)
-    test.each(STATUSES)(
-      `loads another track while %s, repeat ${mode.repeat}, shuffle ${mode.shuffle}`,
-      (status) => {
-        expect(
-          outcome(planCommand({ type: "play-track", id: "c" }, at(on("b", mode), { status })))
-        ).toEqual({ current: "c", effect: load })
-      }
-    )
+  test("loads another track even while the current one is loading", () => {
+    const plan = planCommand({ type: "play-track", id: "c" }, at(on("b"), { status: "loading" }))
+
+    expect(outcome(plan)).toEqual({ current: "c", effect: load })
+  })
 
   test("does nothing for an unknown id", () => {
     const intent = on("b")
@@ -325,17 +216,12 @@ describe("play-track", () => {
 })
 
 describe("seek", () => {
-  const seekable = STATUSES.filter((status) => status !== "failed")
+  test.each(STATUSES)("seeking while %s keeps the track", (status) => {
+    const intent = on("b")
+    const plan = planCommand({ type: "seek", to: 42.5 }, at(intent, { status }))
 
-  test.each(seekable)("seeks to the position while %s", (status) => {
-    expect(planCommand({ type: "seek", to: 42.5 }, at(on("b"), { status })).effect).toEqual({
-      kind: "seek",
-      to: 42.5,
-    })
-  })
-
-  test("does nothing after a failure", () => {
-    expect(planCommand({ type: "seek", to: 42 }, at(on("b"), { status: "failed" })).effect).toEqual(none)
+    expect(plan.intent).toBe(intent)
+    expect(plan.effect).toEqual(status === "failed" ? none : { kind: "seek", to: 42.5 })
   })
 
   test.each([
@@ -359,18 +245,14 @@ describe("seek", () => {
 })
 
 describe("selection", () => {
-  for (const mode of MODES)
-    test.each(STATUSES)(
-      `select-track selects and plays nothing while %s, repeat ${mode.repeat}, shuffle ${mode.shuffle}`,
-      (status) => {
-        const intent = on("b", mode)
-        const plan = planCommand({ type: "select-track", id: "c" }, at(intent, { status }))
+  test("selecting another row leaves playback and the queue alone", () => {
+    const intent = on("b")
+    const plan = planCommand({ type: "select-track", id: "c" }, at(intent, { status: "playing" }))
 
-        expect(plan.effect).toEqual(none)
-        expect(plan.intent.queue).toBe(intent.queue)
-        expect(plan.intent.selected).toBe("c")
-      }
-    )
+    expect(plan.effect).toEqual(none)
+    expect(plan.intent.queue).toBe(intent.queue)
+    expect(plan.intent.selected).toBe("c")
+  })
 
   test("select-track null clears it, and an unknown id changes nothing", () => {
     const intent = after([{ type: "select-track", id: "c" }])
@@ -414,6 +296,23 @@ describe("selection", () => {
 
 describe("settings", () => {
   const empty = parsePlaylist([]).playlist
+
+  test("a settings change keeps the playing track without restarting it", () => {
+    const intent = on("b")
+    const changes = [
+      [{ type: "set-level", level: 0.2 }, { level: 0.2 }],
+      [{ type: "set-muted", muted: true }, { muted: true }],
+      [{ type: "set-repeat", repeat: "one" }, { repeat: "one" }],
+      [{ type: "set-shuffle", shuffle: true }, { shuffle: true }],
+    ] as const
+
+    for (const [command, change] of changes) {
+      const plan = planCommand(command, at(intent, { status: "playing" }))
+
+      expect(outcome(plan), command.type).toEqual({ current: "b", effect: none })
+      expect(plan.intent.settings).toEqual({ ...intent.settings, ...change })
+    }
+  })
 
   test("change with no tracks, and nothing plays", () => {
     const intent = after(

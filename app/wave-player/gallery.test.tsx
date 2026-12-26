@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { TEST_TRACKS, testPlayer } from "@/components/wave-player/testing"
 import { WavePlayerStore } from "@/components/wave-player/wave-player"
+import { stubWaveformBrowser } from "@/test/waveform"
 
 import { Gallery, GalleryFromUrl } from "./gallery"
 import { VARIANTS, type VariantId } from "./variants"
@@ -19,32 +20,9 @@ vi.mock("next/navigation", () => ({
 
 const agent = createAgent()
 
-// jsdom has no IntersectionObserver, matchMedia, or canvas contexts.
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  )
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener() {},
-        removeEventListener() {},
-      }) as unknown as MediaQueryList
-  )
-})
+beforeEach(stubWaveformBrowser)
 
 afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
   params.search = ""
 })
 

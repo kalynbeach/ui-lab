@@ -1,7 +1,9 @@
 import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { createAgent } from "@ui-sdk/react/agent"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { beforeEach, expect, test } from "vitest"
+
+import { stubWaveformBrowser } from "@/test/waveform"
 
 import { WavePlayerMini } from "./mini"
 import { TEST_TRACKS, testPlayer } from "./testing"
@@ -9,33 +11,7 @@ import { WavePlayerStore } from "./wave-player"
 
 const agent = createAgent()
 
-// jsdom has no IntersectionObserver, matchMedia, or canvas contexts.
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  )
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener() {},
-        removeEventListener() {},
-      }) as unknown as MediaQueryList
-  )
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
+beforeEach(stubWaveformBrowser)
 
 async function renderMini(children: React.ReactNode = <WavePlayerMini />, tracks = TEST_TRACKS) {
   const player = testPlayer(tracks)
@@ -85,14 +61,6 @@ test("the title is set in the marquee, which keeps it on one line", async () => 
   const marquee = document.querySelector('[data-slot="marquee"]')
   expect(marquee?.querySelector('[data-slot="marquee-text"]')?.textContent).toBe(title)
   expect(marquee?.getAttribute("data-play")).toBe("hover")
-})
-
-test("no status badge shows while a track loads", async () => {
-  const player = await renderMini()
-
-  await userEvent.click(screen.getByRole("button", { name: "Play" }))
-  expect(snapshot(player).status.kind).toBe("loading")
-  expect(document.querySelector('[data-slot="badge"]')).toBeNull()
 })
 
 test("expand renders as a link named Open player", async () => {

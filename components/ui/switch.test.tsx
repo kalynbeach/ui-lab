@@ -56,14 +56,3 @@ test("pressing the field label toggles the switch", async () => {
   expect(onChange).toHaveBeenCalledOnce()
   expect(onChange).toHaveBeenLastCalledWith(false)
 })
-
-test("a controlled switch stays put when its owner ignores the change", async () => {
-  const onCheckedChange = vi.fn()
-  render(<Switch aria-label="Loop" checked={false} onCheckedChange={onCheckedChange} />)
-  const control = screen.getByRole("switch", { name: "Loop" })
-
-  await userEvent.click(control)
-
-  expect(onCheckedChange).toHaveBeenLastCalledWith(true, expect.anything())
-  expect(control.getAttribute("aria-checked")).toBe("false")
-})

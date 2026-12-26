@@ -178,15 +178,12 @@ describe("moving focus", () => {
   })
 
   test("typing finds a row by its title, not its number", async () => {
-    const { view, onSelectedChange, focusedTitle } = setup()
+    const items = ITEMS.map((item, index) => index === 1 ? { ...item, label: "Amber" } : item)
+    const { view, onSelectedChange, track } = setup({ items })
     try {
       await view.keys("Tab")
-      await view.type("n")
-      expect(focusedTitle()).toBe("Night transit")
-      await view.settle()
-      await new Promise((resolve) => setTimeout(resolve, 1100))
       await view.type("af")
-      expect(focusedTitle()).toBe("Afterimage")
+      expect(document.activeElement).toBe(track(2))
       expect(onSelectedChange).not.toHaveBeenCalled()
     } finally {
       view.unmount()

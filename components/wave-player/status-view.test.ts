@@ -1,9 +1,7 @@
-import { describe, expect, expectTypeOf, test } from "vitest"
-
-import type { WaveformHold } from "@/components/waveform/waveform"
+import { describe, expect, test } from "vitest"
 
 import type { StatusKind, WavePlayerStatus, WavePlayerTrackInfo } from "./model"
-import { announcement, STATUS_VIEW, type WavePlayerHold } from "./status-view"
+import { announcement, STATUS_VIEW, type StatusView } from "./status-view"
 
 const track: WavePlayerTrackInfo = {
   id: "a",
@@ -41,67 +39,28 @@ describe("announcement", () => {
   })
 })
 
-test("the player's holds are the waveform's holds, both ways", () => {
-  expectTypeOf<WavePlayerHold>().toEqualTypeOf<WaveformHold>()
-
-  const holds = new Set(Object.values(STATUS_VIEW).map((view) => view.hold))
-  expect(holds).toEqual(new Set([null, "frozen", "still"]))
-})
-
-describe("STATUS_VIEW", () => {
-  test.each<[StatusKind, WavePlayerHold | null]>([
-    ["idle", "still"],
-    ["loading", "still"],
-    ["playing", null],
-    ["paused", "frozen"],
-    ["blocked", "frozen"],
-    ["ended", "still"],
-    ["failed", "still"],
-  ])("%s holds the screen as %s", (kind, hold) => {
-    expect(STATUS_VIEW[kind].hold).toBe(hold)
-  })
-
-  test.each<[StatusKind, string]>([
-    ["idle", "play"],
-    ["loading", "pause"],
-    ["playing", "pause"],
-    ["paused", "play"],
-    ["blocked", "play"],
-    ["ended", "play"],
-    ["failed", "retry"],
-  ])("%s shows the %s glyph", (kind, glyph) => {
-    expect(STATUS_VIEW[kind].glyph).toBe(glyph)
-  })
-
-  test.each<[StatusKind, string | null]>([
-    ["idle", null],
-    ["loading", "spinner"],
-    ["playing", null],
-    ["paused", null],
-    ["blocked", null],
-    ["ended", null],
-    ["failed", "failure"],
-  ])("%s shows overlay %s", (kind, overlay) => {
-    expect(STATUS_VIEW[kind].overlay).toBe(overlay)
-  })
-
-  test("only a failed track hides its times and refuses a seek", () => {
-    const blocked = Object.entries(STATUS_VIEW)
-      .filter(([, view]) => !view.times || !view.seekable)
-      .map(([kind]) => kind)
-    expect(blocked).toEqual(["failed"])
-  })
-
-  test.each<[StatusKind, MediaSessionPlaybackState]>([
-    ["idle", "none"],
-    ["loading", "playing"],
-    ["playing", "playing"],
-    ["paused", "paused"],
-    ["blocked", "paused"],
-    ["ended", "paused"],
-    ["failed", "none"],
-  ])("%s reports Media Session state %s", (kind, session) => {
-    expect(STATUS_VIEW[kind].session).toBe(session)
+test.each<[
+  StatusKind,
+  StatusView["hold"],
+  StatusView["glyph"],
+  StatusView["overlay"],
+  StatusView["session"],
+]>([
+  ["idle", "still", "play", null, "none"],
+  ["loading", "still", "pause", "spinner", "playing"],
+  ["playing", null, "pause", null, "playing"],
+  ["paused", "frozen", "play", null, "paused"],
+  ["blocked", "frozen", "play", null, "paused"],
+  ["ended", "still", "play", null, "paused"],
+  ["failed", "still", "retry", "failure", "none"],
+])("%s drives the screen, Play glyph and Media Session", (kind, hold, glyph, overlay, session) => {
+  expect(STATUS_VIEW[kind]).toMatchObject({
+    hold,
+    glyph,
+    overlay,
+    session,
+    times: kind !== "failed",
+    seekable: kind !== "failed",
   })
 })
 

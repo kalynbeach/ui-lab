@@ -4,6 +4,7 @@ import * as React from "react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { AddFiles } from "@/app/wave-player/add-files"
+import { stubWaveformBrowser } from "@/test/waveform"
 
 import { agent, WavePlayerAgent } from "./agent"
 import { WavePlayerCard } from "./card"
@@ -13,32 +14,9 @@ import { WavePlayerStore } from "./wave-player"
 
 type Tool = { readonly name: string; readonly execute: (input: object) => unknown }
 
-// jsdom has no IntersectionObserver, matchMedia, or canvas contexts.
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  )
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener() {},
-        removeEventListener() {},
-      }) as unknown as MediaQueryList
-  )
-})
+beforeEach(stubWaveformBrowser)
 
 afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
   Reflect.deleteProperty(document, "modelContext")
 })
 
