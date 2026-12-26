@@ -153,5 +153,5 @@ export function testPlayer(
     return handle
   }
 
-  return { store, station, strips, load }
+  return { store, station, strips, load, env }
 }

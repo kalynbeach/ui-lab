@@ -115,6 +115,7 @@ export type PlayerStore = {
   readonly getSnapshot: () => PlayerState
   /** The snapshot construction built, so hydration reads what the server rendered. */
   readonly getServerSnapshot: () => PlayerState
+  readonly getPlaybackPosition: () => Seconds | null
   readonly playhead: Playhead
   /**
    * The one way to change the player. Call it from the gesture itself, a
@@ -807,6 +808,7 @@ export function createPlayerStore(
     },
     getSnapshot: () => snapshot,
     getServerSnapshot: () => initial,
+    getPlaybackPosition: () => handle?.position() ?? null,
     playhead,
     send,
     setTracks(next) {
