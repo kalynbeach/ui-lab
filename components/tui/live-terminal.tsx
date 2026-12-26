@@ -149,7 +149,7 @@ function Run({
   })
 
   const startMessage = React.useEffectEvent(
-    (): ToWorker => ({ type: "start", dashboard, columns, rows, theme, reducedMotion })
+    (): ToWorker => ({ type: "start", dashboard, columns, rows, theme, reducedMotion, hidden: document.hidden })
   )
 
   // The app starts once the terminal can draw. Until then its first frame would be lost.
@@ -163,7 +163,10 @@ function Run({
     next.postMessage(startMessage())
     worker.current = next
     const stop = dashboard === "ui-lab"
-      ? watchBrowser((change) => next.postMessage({ type: "update", change } satisfies ToWorker))
+      ? watchBrowser(
+          (change) => next.postMessage({ type: "update", change } satisfies ToWorker),
+          (hidden) => next.postMessage({ type: "visibility", hidden } satisfies ToWorker),
+        )
       : undefined
 
     takeFocus()

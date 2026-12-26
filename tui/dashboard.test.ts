@@ -463,6 +463,21 @@ it("targets 60 draws a second while live and slows down for pause and reduced mo
   }
 })
 
+it("excludes hidden time from frame samples and waits for a full second before showing fps again", () => {
+  const { app, model } = setup(108, 36, { host: "browser" }, 60)
+  app.advance(1200)
+  expect(screen(app)).toContain(" fps")
+  model.setHidden(true)
+  app.advance(5000)
+  model.setHidden(false)
+  app.advance(10)
+  expect(screen(app)).not.toContain(" fps")
+  for (let i = 0; i < 10; i++) app.advance(10)
+  expect(model.metrics[0]).toMatchObject({ count: 1, value: 10, max: 10 })
+  app.advance(900)
+  expect(screen(app)).toContain(" fps")
+})
+
 it("measures frame intervals and drawing cost separately and limits stats to visible samples", () => {
   const { model } = setup()
   for (let i = 1; i <= 10; i++) model.recordFrame(i * 10, 2)

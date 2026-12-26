@@ -7,6 +7,7 @@ import { watchBrowser } from "./browser"
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -29,7 +30,7 @@ test("the dashboard reports a WavePlayer from its origin and clears stale values
   const { store, load } = testPlayer()
   const stopPlayer = publishPlayer(store, () => 3)
   const updates: Update[] = []
-  const stop = watchBrowser((update) => updates.push(update))
+  const stop = watchBrowser((update) => updates.push(update), vi.fn())
   expect(messages[1]).toEqual({
     tab: expect.any(Number),
     state: "idle",
@@ -46,8 +47,14 @@ test("the dashboard reports a WavePlayer from its origin and clears stale values
   const started = load()
   await vi.advanceTimersByTimeAsync(1)
   await started
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+  document.dispatchEvent(new Event("visibilitychange"))
   store.send({ type: "seek", to: 75 })
   vi.advanceTimersByTime(2000)
+  expect(updates).toContainEqual({ type: "status", id: "player", value: "playing" })
+  hidden.mockReturnValue(false)
+  document.dispatchEvent(new Event("visibilitychange"))
+  vi.advanceTimersByTime(1000)
   expect(updates).toContainEqual({ type: "status", id: "player", value: "playing 01:15" })
 
   stopPlayer?.()
@@ -72,14 +79,20 @@ test("page timing measures intervals and excludes hidden time even without a pla
     return 1
   })
   const report = vi.fn()
-  const stop = watchBrowser(report)
+  const visibility = vi.fn()
+  const stop = watchBrowser(report, visibility)
   expect(report).toHaveBeenCalledWith({ type: "status", id: "player", value: "unavailable" })
   tick!(0)
   tick!(100)
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+  document.dispatchEvent(new Event("visibilitychange"))
+  hidden.mockReturnValue(false)
   document.dispatchEvent(new Event("visibilitychange"))
   for (let time = 2000; time <= 2250; time += 10) tick!(time)
   expect(report.mock.calls.filter(([change]) => change.type === "sample")).toEqual([
     [{ type: "sample", id: "page", value: 10 }],
   ])
   stop()
+  document.dispatchEvent(new Event("visibilitychange"))
+  expect(visibility.mock.calls).toEqual([[true], [false]])
 })
