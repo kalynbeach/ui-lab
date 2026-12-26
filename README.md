@@ -133,6 +133,8 @@ The page runs the dashboard in a Web Worker and displays it with wterm and Ghost
 | `bun run wave-player:check [base-url]` | WavePlayer in a real browser |
 | `bun run tui:check` | scriptc can compile the terminal dashboard. |
 
+On a shared machine, `bun run test:compact` runs the same suite in isolated threads with one test worker per two available cores. It can take longer. Use `bun run test` for the final check.
+
 `bun run typecheck` runs TypeScript 7 through `@typescript/native`. ESLint needs the TypeScript 6 compiler API, so the `typescript` alias stays on 6. Next.js also uses that alias for its build check.
 
 ### Run the browser check

@@ -9,6 +9,7 @@
     "start": "bun --bun next start",
     "lint": "eslint",
     "typecheck": "bun --bun next typegen && tsc --noEmit",
+    "test:compact": "bun run test --pool=threads --maxWorkers=50%",
     "test": "bun --bun vitest run",
     "contrast": "bun tools/contrast.ts",
     "kevelle:check": "bun tools/kevelle/vendor.ts --check",
