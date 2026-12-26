@@ -880,6 +880,14 @@ function table(rows: readonly Row[]): string {
 }
 
 async function main() {
+  const path = process.argv[3]
+  const routes = path === undefined ? ROUTES : ROUTES.filter((route) => route.path === path)
+  if (routes.length === 0 || process.argv.length > 4) {
+    console.error("Usage: bun run wave-player:check [base-url] [route]")
+    console.error(`Choose one route: ${ROUTES.map((route) => route.path).join(", ")}`)
+    process.exit(2)
+  }
+
   mkdirSync(SHOTS, { recursive: true })
   const rows: Row[] = []
   let failure: unknown = null
@@ -892,7 +900,7 @@ async function main() {
       throw new Failed(`session ${SESSION} was already running, so --mute-audio may not apply`)
     }
 
-    for (const route of ROUTES) {
+    for (const route of routes) {
       const status = (await fetch(BASE + route.path)).status
 
       if (status !== 200) {
@@ -920,6 +928,7 @@ async function main() {
     process.exit(1)
   }
   const counts = (["PASS", "FAIL", "SKIP"] as const).map((result) => `${rows.filter((row) => row.result === result).length} ${result}`)
+  if (path !== undefined) console.log(`Focused check of ${path} only`)
   console.log(counts.join(", "))
 
   if (rows.some((row) => row.result === "FAIL")) process.exit(1)
