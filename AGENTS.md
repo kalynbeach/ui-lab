@@ -29,6 +29,12 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 
 <!-- END:nextjs-agent-feedback -->
 
+## Waiting for local checks
+
+After a production build, start `bun run start --hostname 127.0.0.1 --port <free-port>` in a session you can stop. As soon as Next.js prints `Ready`, request the route you need and verify its response. Skip fixed startup sleeps. If the server exits or readiness times out, inspect its output before retrying.
+
+For finite checks and benchmarks, collect the original process's output and exit status. Prefer completion notifications or a blocking wait on that process over loops that sleep and reread a log.
+
 ## ui-sdk
 
 Before you use ui-sdk, follow the `ui-sdk` skill if it is installed, and read `node_modules/@ui-sdk/react/docs/llms.txt`.
